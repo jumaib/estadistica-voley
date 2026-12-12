@@ -117,4 +117,24 @@ function recordOpponentAction(){
  if(side!==null&&!canScore())return;
  const before=statSnapshot();if(side!==null)addScore(side);keys.forEach(k=>p[k]=(p[k]||0)+1);pushHistory(before);selectedAction=null;selectedReason=null;save();renderSets();rows();$('actionStatus').textContent=def[1]+' · Equipo contrario · Guardado pendiente de sincronizar';
 }
-function opponentReport(){const p=current.opponentStats||{},columns=[...reportColumns,['missed','Bolas fáciles sin jugar']];return '<h3>Estadísticas del equipo contrario</h3><table><tr>'+columns.map(([,label])=>'<th>'+label+'</th>').join('')+'</tr><tr>'+columns.map(([k])=>'<td>'+(p[k]||0)+'</td>').join('')+'</tr></table>'}
+function opponentReport(){
+ const p=current.opponentStats||{};
+ const rivalScore=current.sets.reduce((sum,set)=>sum+(+set[1]||0),0);
+ const direct=['ace','kill','block'].reduce((sum,k)=>sum+(p[k]||0),0);
+ const ourStats=totals();
+ const ourErrors=['se','ae','re','de','ce'].reduce((sum,k)=>sum+(ourStats[k]||0),current.easyBallErrors||0);
+ const difference=rivalScore-direct-ourErrors;
+ const balance=difference<0
+  ? 'Las jugadas anotadas suman '+(-difference)+' puntos más que el marcador. Revisa las correcciones; no se ha cambiado ningún dato.'
+  : 'Puntos del marcador sin jugada identificada: '+difference+'.';
+ const stats=[
+  ['ace','Aces'],['se','Errores de saque'],['seNet','De saque: a la red',true],['seOut','De saque: fuera',true],
+  ['at','Ataques totales'],['kill','Ataques ganadores'],['ae','Errores de ataque'],['aeNet','De ataque: a la red',true],['aeOut','De ataque: fuera',true],
+  ['block','Bloqueos que suman punto'],['rt','Recepciones totales'],['rp','Recepciones positivas'],['re','Errores de recepción'],
+  ['de','Errores de defensa'],['ce','Errores de colocación'],['missed','Bolas fáciles sin jugar']
+ ];
+ return '<h3>Estadísticas del equipo contrario</h3>'+
+  '<p>Puntos del rival en el marcador: <strong>'+rivalScore+'</strong> · Por jugadas ganadoras del rival: '+direct+' · Por errores anotados a Son Ferrer: '+ourErrors+'</p>'+
+  '<p>'+balance+'</p><table><tr><th>Jugada del rival</th><th>Cantidad</th></tr>'+
+  stats.filter(([k,,detail])=>!detail||p[k]>0).map(([k,label])=>'<tr><td>'+label+'</td><td>'+(p[k]||0)+'</td></tr>').join('')+'</table>';
+}
