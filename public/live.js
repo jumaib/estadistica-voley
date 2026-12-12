@@ -1,4 +1,3 @@
-let courtDraft=[],courtDraftFor=null;
 function renderLiveScore(){
  const active=current.activeSet||0,s=current.sets[active];
  $('activeSet').innerHTML=current.sets.map((set,i)=>'<option value="'+i+'" '+(i===active?'selected':'')+'>Set '+(i+1)+'</option>').join('');
@@ -32,44 +31,41 @@ function removePoint(side){
 }
 function courtPlayer(id){return current.players.find(p=>p.pid===id)}
 function playerLabel(p){return (p.number!==''?'#'+p.number+' · ':'')+(p.name||'Sin nombre')+(p.role==='libero'?' · L':'')}
-function courtOption(p){return '<option value="'+esc(p.pid)+'">'+esc(playerLabel(p))+'</option>'}
 function renderCourt(){renderLibero();
- if(courtDraftFor!==current.id){courtDraftFor=current.id;courtDraft=[...statsPlayerIds()]}
- courtDraft=courtDraft.filter(id=>courtPlayer(id));
- const on=current.players.filter(p=>current.court.includes(p.pid)&&p.role!=='libero'),bench=current.players.filter(p=>!current.court.includes(p.pid)&&p.role!=='libero'&&p.pid!==current.liberoOn?.centralId);
- $('courtSummary').textContent=current.courtConfigured?'Estadísticas: '+statsPlayerIds().length+'/8 · En pista: '+current.court.length+' · Cambios set '+((current.activeSet||0)+1)+': '+current.courtEvents.filter(e=>e.kind==='substitution'&&e.set===(current.activeSet||0)).length:'Pista sin configurar: se muestran todos los jugadores.';
- $('courtChoices').innerHTML=current.players.map(p=>'<label class="'+(p.role==='libero'?'libero-choice':'')+'"><input type="checkbox" data-court-player="'+esc(p.pid)+'" '+(courtDraft.includes(p.pid)?'checked':'')+'>'+esc(playerLabel(p))+'</label>').join('');
- $('subOut').innerHTML='<option value="">Quién sale</option>'+on.map(courtOption).join('');
- $('subIn').innerHTML='<option value="">Quién entra</option>'+bench.map(courtOption).join('');
- $('makeSub').disabled=!current.courtConfigured||!on.length||!bench.length;
+ const selected=current.courtConfigured?statsPlayerIds():[];
+ $('courtSummary').textContent=current.courtConfigured?selected.length+' de 8 seleccionadas · '+current.court.length+' en pista':'Sin selección: se muestran todas las jugadoras.';
+ const choices=$('courtChoices');
+ choices.innerHTML=current.players.map(p=>'<label class="'+(p.role==='libero'?'libero-choice':'')+'"><input type="checkbox" data-court-player="'+esc(p.pid)+'" '+(selected.includes(p.pid)?'checked':'')+'>'+esc(playerLabel(p))+'</label>').join('');
  $('subHistory').innerHTML=[...current.courtEvents].reverse().map(event=>'<div class="sub-log">Set '+(event.set+1)+' · '+esc(event.score.join(' – '))+' · '+(event.kind==='lineup'?'Pista: '+event.players.map(p=>esc(playerLabel(p))).join(', '):(event.kind==='libero'?'Relevo líbero · no cuenta como cambio · ':'')+'Sale '+esc(playerLabel(event.out))+' → Entra '+esc(playerLabel(event.in)))+'</div>').join('')||'<p class="muted">Sin cambios registrados.</p>';
 }
 function courtEventBase(){return{set:current.activeSet||0,score:current.sets[current.activeSet||0].map(n=>+n||0),at:new Date().toISOString()}}
 function courtPerson(p){return{pid:p.pid,name:p.name,number:p.number}}
-function saveLineup(){if(current.liberoOn){$('courtMessage').textContent='Pulsa Vuelve la central antes de modificar la alineación.';return}
- const selected=courtDraft.filter(id=>courtPlayer(id)),chosen=selected.filter(id=>courtPlayer(id).role!=='libero'),libs=selected.filter(id=>courtPlayer(id).role==='libero');
- if(!chosen.length||chosen.length>6||libs.length>2||selected.length>8){$('courtMessage').textContent='Selecciona hasta 6 jugadoras de pista y hasta 2 líberos (8 en total).';return}
- if(current.courtEvents.length>=1000){$('courtMessage').textContent='Se ha alcanzado el límite del historial.';return}
- const before=statSnapshot();current.court=[...chosen];current.statsPlayers=[...selected];current.courtConfigured=true;
- current.courtEvents.push({...courtEventBase(),kind:'lineup',players:chosen.map(id=>courtPerson(courtPlayer(id)))});
- pushHistory(before);save();rows();$('courtMessage').textContent='Selección guardada. Las jugadoras y las líberos elegidas están disponibles para asignar estadísticas.';$('courtManager').open=false;
-}
-function makeSubstitution(outId,inId){
- const out=courtPlayer(outId),incoming=courtPlayer(inId),pos=current.court.indexOf(outId);
- if(!current.courtConfigured||!out||!incoming||out.role==='libero'||incoming.role==='libero'||current.liberoOn?.centralId===inId||pos<0||current.court.includes(inId)){$('courtMessage').textContent='Elige alguien que esté en pista para salir y alguien del banquillo para entrar.';return}
- if(current.courtEvents.length>=1000){$('courtMessage').textContent='Se ha alcanzado el límite del historial.';return}
- const before=statSnapshot(),stats=statsPlayerIds();current.court[pos]=inId;current.statsPlayers=stats.map(id=>id===outId?inId:id);courtDraft=[...statsPlayerIds()];
- current.courtEvents.push({...courtEventBase(),kind:'substitution',out:courtPerson(out),in:courtPerson(incoming)});
- pushHistory(before);save();rows();$('courtMessage').textContent='Cambio guardado: sale '+playerLabel(out)+' y entra '+playerLabel(incoming);$('actionStatus').textContent=$('courtMessage').textContent;$('courtManager').open=false;
+function toggleCourtPlayer(id,checked){
+ const player=courtPlayer(id);if(!player)return false;
+ const selected=current.courtConfigured?statsPlayerIds():[];
+ const next=checked?[...new Set([...selected,id])]:selected.filter(pid=>pid!==id);
+ const players=next.map(courtPlayer).filter(Boolean);
+ const normal=players.filter(p=>p.role!=='libero'),liberos=players.filter(p=>p.role==='libero');
+ if(normal.length>6||liberos.length>2){$('courtMessage').textContent='Máximo 6 jugadoras de pista y 2 líberos. Desmarca una antes de marcar otra.';return false}
+ const before=statSnapshot();
+ current.statsPlayers=next;current.courtConfigured=true;
+ const pair=current.liberoOn;
+ if(pair&&(!next.includes(pair.liberoId)||!next.includes(pair.centralId)))current.liberoOn=null;
+ current.court=normal.map(p=>current.liberoOn?.centralId===p.pid?current.liberoOn.liberoId:p.pid);
+ const event={...courtEventBase(),kind:'lineup',viaTicks:true,players:current.court.map(pid=>courtPerson(courtPlayer(pid)))};
+ const last=current.courtEvents[current.courtEvents.length-1];
+ if(last?.viaTicks&&last.set===event.set&&last.score.every((n,i)=>n===event.score[i]))current.courtEvents[current.courtEvents.length-1]=event;
+ else if(current.courtEvents.length<1000)current.courtEvents.push(event);
+ pushHistory(before);save();rows();$('courtMessage').textContent=next.length?next.length+' seleccionadas. Cambio guardado.':'Ninguna jugadora seleccionada.';
+ return true;
 }
 function courtReport(){return '<h3>Pista y cambios</h3><p>En pista al cerrar el informe: '+(current.court.map(courtPlayer).filter(Boolean).map(p=>esc(playerLabel(p))).join(', ')||'Sin configurar')+'</p>'+current.courtEvents.map(event=>'<p>Set '+(event.set+1)+' · '+event.score.join(' – ')+' · '+(event.kind==='lineup'?'Pista: '+event.players.map(p=>esc(playerLabel(p))).join(', '):(event.kind==='libero'?'Relevo líbero · no cuenta como cambio · ':'')+'Sale '+esc(playerLabel(event.out))+' → Entra '+esc(playerLabel(event.in)))+'</p>').join('')}
 function initializeLive(){initializeLibero();
  $('homePoint').onclick=()=>manualPoint(0);$('awayPoint').onclick=()=>manualPoint(1);
  $('removeHomePoint').onclick=()=>removePoint(0);$('removeAwayPoint').onclick=()=>removePoint(1);
  $('activeSet').onchange=()=>{const i=+$('activeSet').value;if(!Number.isInteger(i)||i<0||i>4)return;current.activeSet=i;history.length=0;save();quickRows()};
- $('openCourt').onclick=()=>{$('courtManager').open=!$('courtManager').open;if($('courtManager').open){courtDraft=[...statsPlayerIds()];courtDraftFor=current.id;renderCourt()}};
- $('courtChoices').onchange=e=>{const id=e.target.dataset.courtPlayer,p=courtPlayer(id);if(!p)return;if(e.target.checked){const sameRole=courtDraft.filter(x=>(courtPlayer(x)?.role==='libero')===(p.role==='libero')).length;if(courtDraft.length>=8||sameRole>=(p.role==='libero'?2:6)){e.target.checked=false;$('courtMessage').textContent='Máximo 6 jugadoras de pista y 2 líberos: 8 para estadísticas.';return}if(!courtDraft.includes(id))courtDraft.push(id)}else courtDraft=courtDraft.filter(x=>x!==id);$('courtMessage').textContent=courtDraft.length+' de 8 seleccionadas. Pulsa Confirmar para guardar.'};
- $('saveCourt').onclick=saveLineup;$('makeSub').onclick=()=>makeSubstitution($('subOut').value,$('subIn').value);
+ $('openCourt').onclick=()=>{$('courtManager').open=!$('courtManager').open};
+ $('courtChoices').onchange=e=>{const input=e.target,id=input.dataset.courtPlayer;if(!courtPlayer(id))return;if(!toggleCourtPlayer(id,input.checked)){input.checked=!input.checked;return}const checkbox=Array.from($('courtChoices').querySelectorAll('[data-court-player]')).find(el=>el.dataset.courtPlayer===id);if(checkbox)checkbox.focus({preventScroll:true})};
 }
 
 function renderLibero(){
@@ -81,6 +77,7 @@ function renderLibero(){
 }
 function changePlayerRole(id,role){const p=courtPlayer(id);if(!p||!['normal','central','libero'].includes(role))return;
  if(current.liberoOn&&[current.liberoOn.liberoId,current.liberoOn.centralId].includes(id)){$('liberoMessage').textContent='Devuelve primero la central a pista antes de cambiar estas posiciones.';renderLibero();return}
+ if(p.role==='libero'&&role!=='libero'&&current.statsPlayers.includes(id)&&current.statsPlayers.filter(x=>courtPlayer(x)?.role!=='libero').length>=6){$('liberoMessage').textContent='Desmarca primero a esta jugadora: ya hay seis de pista.';renderLibero();return}
  if(role==='libero'&&current.court.includes(id)){$('liberoMessage').textContent='Quita primero a esta jugadora de la alineación normal para designarla líbero.';renderLibero();return}
  if(role==='libero'&&current.statsPlayers.includes(id)&&current.statsPlayers.filter(x=>courtPlayer(x)?.role==='libero'&&x!==id).length>=2){$('liberoMessage').textContent='La selección ya tiene dos líberos. Quita una de la selección antes de añadir otra.';renderLibero();return}const before=statSnapshot();p.role=role;current.liberoLinks=current.liberoLinks.filter(l=>courtPlayer(l.liberoId)?.role==='libero'&&courtPlayer(l.centralId)?.role==='central');pushHistory(before);save();rows();$('liberoMessage').textContent='Posición guardada en este partido.';
 }
@@ -95,7 +92,7 @@ function liberoRelay(liberoId,centralId,returning=false){
  if(current.courtEvents.length>=1000){$('actionStatus').textContent='Se ha alcanzado el límite del historial.';return}
  if(returning){if(current.liberoOn?.liberoId!==liberoId||current.liberoOn?.centralId!==centralId||!current.court.includes(liberoId)||current.court.includes(centralId))return}
  else if(current.liberoOn||current.court.some(id=>courtPlayer(id)?.role==='libero')||!current.court.includes(centralId)||current.court.includes(liberoId)||!current.liberoLinks.some(p=>p.liberoId===liberoId&&p.centralId===centralId))return;
- if(!returning&&current.statsPlayers.length&& !current.statsPlayers.includes(liberoId)&&current.statsPlayers.filter(id=>courtPlayer(id)?.role==='libero').length>=2){$('actionStatus').textContent='Selecciona primero esta líbero en el grupo de estadísticas.';return}const before=statSnapshot(),out=returning?l:c,incoming=returning?c:l;current.court[current.court.indexOf(out.pid)]=incoming.pid;current.liberoOn=returning?null:{liberoId,centralId};courtDraft=[...statsPlayerIds()];
+ if(!returning&&current.statsPlayers.length&& !current.statsPlayers.includes(liberoId)&&current.statsPlayers.filter(id=>courtPlayer(id)?.role==='libero').length>=2){$('actionStatus').textContent='Selecciona primero esta líbero en el grupo de estadísticas.';return}const before=statSnapshot(),out=returning?l:c,incoming=returning?c:l;current.court[current.court.indexOf(out.pid)]=incoming.pid;current.liberoOn=returning?null:{liberoId,centralId};
  current.courtEvents.push({...courtEventBase(),kind:'libero',out:courtPerson(out),in:courtPerson(incoming)});pushHistory(before);save();rows();$('actionStatus').textContent='Relevo líbero · Sale '+out.name+' → Entra '+incoming.name+' · No cuenta como cambio';
 }
 function initializeLibero(){
@@ -107,7 +104,7 @@ function initializeLibero(){
 
 function statsPlayerIds(){
  if(!current.courtConfigured)return current.players.map(p=>p.pid);
- const base=current.statsPlayers?.length?[...current.statsPlayers]:[...current.court,...current.players.filter(p=>p.role==='libero').slice(0,2).map(p=>p.pid),...(current.liberoOn?[current.liberoOn.centralId]:[])];
+ const base=current.statsPlayers?.length||current.courtEvents.some(e=>e.viaTicks)?[...current.statsPlayers]:[...current.court,...current.players.filter(p=>p.role==='libero').slice(0,2).map(p=>p.pid),...(current.liberoOn?[current.liberoOn.centralId]:[])];
  return [...new Set([...base,...current.court])].filter(id=>courtPlayer(id));
 }
 

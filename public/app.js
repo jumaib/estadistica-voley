@@ -28,7 +28,61 @@ $('sets').oninput=e=>{let el=e.target;if(el.dataset.set===undefined)return;el.va
 $('players').oninput=e=>{let el=e.target,k=el.dataset.k;if(!k)return;let p=current.players[+el.dataset.i];p[k]=k==='name'?el.value:k==='number'?Math.min(999,Math.max(0,Math.floor(+el.value||0))):Math.min(9999,Math.max(0,Math.floor(+el.value||0)));if(k!=='name')el.value=p[k];if(['at','kill','ae'].includes(k)){if(k==='at'){p.kill=Math.min(p.kill,p.at);p.ae=Math.min(p.ae,p.at-p.kill)}else p.at=Math.max(p.at,p.kill+p.ae)}if(['rt','rp','re'].includes(k)){if(k==='rt'){p.rp=Math.min(p.rp,p.rt);p.re=Math.min(p.re,p.rt-p.rp)}else p.rt=Math.max(p.rt,p.rp+p.re)}for(const [total,a,b] of [['se','seNet','seOut'],['ae','aeNet','aeOut']]){p[a]=Math.min(p[a]||0,p[total]);p[b]=Math.min(p[b]||0,p[total]-p[a])}history.length=0;quickRows();el.closest('tr').querySelectorAll('[data-k]').forEach(x=>{if(x!==el)x.value=p[x.dataset.k]});save()};
 $('players').onclick=e=>{if(e.target.dataset.remove!==undefined&&confirm('¿Eliminar este jugador y sus estadísticas del partido?')){const removed=current.players[+e.target.dataset.remove];if(current.liberoOn&&[current.liberoOn.liberoId,current.liberoOn.centralId].includes(removed.pid)){alert('Devuelve primero la central a pista antes de eliminar a esta jugadora.');return}current.liberoLinks=current.liberoLinks.filter(l=>l.liberoId!==removed.pid&&l.centralId!==removed.pid);current.court=current.court.filter(id=>id!==removed.pid);current.statsPlayers=current.statsPlayers.filter(id=>id!==removed.pid);current.players.splice(+e.target.dataset.remove,1);history.length=0;save();rows()}};$('delete').onclick=()=>{if(!confirm('¿Eliminar este partido y sus estadísticas?'))return;db=db.filter(m=>m!==current);if(!db.length)db=[fresh()];current=db[0];save();draw()};
 const reportColumns=[['ace','Aces'],['se','Errores de saque'],['kill','Ataques ganadores'],['ae','Errores de ataque'],['block','Bloqueos que suman punto'],['re','Errores de recepción'],['de','Errores de defensa']];
-function report(){const t=totals(),[a,b]=result();return `<h1>Vóley Son Ferrer</h1><h2>Informe de partido · ${esc(current.rival||'Rival sin indicar')}</h2><p>${esc(spanishDate(current.date))} · ${esc(current.category)} · ${esc(current.competition)}<br>${esc(current.venue)} · ${esc(current.status)} · Resultado por sets: <b>${a} – ${b}</b></p><p>Sets (Son Ferrer / Rival): ${current.sets.map((s,i)=>s[0]!==''||s[1]!==''?`${i+1}: ${esc(s[0]||'0')} / ${esc(s[1]||'0')}`:'').filter(Boolean).join(' · ')||'Sin registrar'}</p><p>Puntos directos: ${t.ace+t.kill+t.block} · Eficacia de ataque: ${$('eff').textContent}</p><table><tr>${['Dorsal','Jugador/a',...reportColumns.map(([,label])=>label)].map(s=>`<th>${s}</th>`).join('')}</tr>${current.players.map(p=>`<tr><td>${esc(p.number)}</td><td>${esc(p.name)}</td>${reportColumns.map(([k])=>`<td>${p[k]||0}</td>`).join('')}</tr>`).join('')}<tr><th colspan="2">TOTAL</th>${reportColumns.map(([k])=>`<td>${t[k]}</td>`).join('')}</tr></table><p>Bolas fáciles sin jugar del equipo: ${current.easyBallErrors||0}</p>${opponentReport()}${courtReport()}<h3>Notas del cuerpo técnico</h3><p>${esc(current.notes||'Sin observaciones.').replace(/\n/g,'<br>')}</p><p>Eficacia de ataque = (ganadores − errores) / intentos. Puntos directos = aces + ataques ganadores + bloqueos punto. Se cuentan únicamente sets completos.</p>`}
+function report(){const t=totals(),[a,b]=result();return `<h1>Vóley Son Ferrer</h1><h2>Informe de partido · ${esc(current.rival||'Rival sin indicar')}</h2><p>${esc(spanishDate(current.date))} · ${esc(current.category)} · ${esc(current.competition)}<br>${esc(current.venue)} · ${esc(current.status)} · Resultado por sets: <b>${a} – ${b}</b></p><p>Sets (Son Ferrer / Rival): ${current.sets.map((s,i)=>s[0]!==''||s[1]!==''?`${i+1}: ${esc(s[0]||'0')} / ${esc(s[1]||'0')}`:'').filter(Boolean).join(' · ')||'Sin registrar'}</p><p>Puntos directos: ${t.ace+t.kill+t.block} · Eficacia de ataque: ${$('eff').textContent}</p><table><tr>${['Dorsal','Jugador/a',...reportColumns.map(([,label])=>label)].map(s=>`<th>${s}</th>`).join('')}</tr>${current.players.map(p=>`<tr><td>${esc(p.number)}</td><td>${esc(p.name)}</td>${reportColumns.map(([k])=>`<td>${p[k]||0}</td>`).join('')}</tr>`).join('')}<tr><th colspan="2">TOTAL</th>${reportColumns.map(([k])=>`<td>${t[k]}</td>`).join('')}</tr></table><p>Bolas fáciles sin jugar del equipo: ${current.easyBallErrors||0}</p>${opponentReport()}${courtReport()}<h3>Notas del cuerpo técnico</h3><p>${esc(current.notes||'Sin observaciones.').replace(/\n/g,'<br>')}</p><p>Eficacia de ataque = (ganadores − errores) / intentos. Puntos directos = aces + ataques ganadores + bloqueos punto. Para el resultado en sets se cuentan únicamente los completos.</p>${matchAnalysis()}`}
+function matchAnalysis(){
+ const rival=esc(current.rival||'el rival'),our=totals(),their=current.opponentStats||{};
+ const direct=p=>(p.ace||0)+(p.kill||0)+(p.block||0);
+ const errors=p=>['se','ae','re','de','ce','missed'].reduce((sum,k)=>sum+(p[k]||0),0);
+ const reads=(p,k)=>p[k]||0;
+ const completed=current.sets.map((s,i)=>({set:i+1,score:s.map(Number),winner:setWinner(s,i)})).filter(s=>s.winner!==null);
+ const [home,away]=result();
+ const points=[0,1].map(side=>current.sets.reduce((sum,s)=>sum+(+s[side]||0),0));
+ const recorded=points.some(Boolean)||direct(our)||direct(their)||errors(our)||errors(their)||our.at||our.rt||their.at||their.rt||current.easyBallErrors;
+ if(!recorded)return '<h3>Análisis del partido</h3><p>Todavía no hay marcador ni estadísticas suficientes para analizar el partido.</p>';
+ const attributed=[[direct(our),errors(their)],[direct(their),errors(our)+(current.easyBallErrors||0)]];
+ const rest=points.map((total,side)=>total-attributed[side][0]-attributed[side][1]);
+ const row=(label,left,right)=>'<tr><td>'+label+'</td><td>'+left+'</td><td>'+right+'</td></tr>';
+ const percent=(a,b)=>b?new Intl.NumberFormat('es-ES',{style:'percent',maximumFractionDigits:1}).format(a/b):'sin intentos registrados';
+ const scoreline=completed.length
+  ? 'Sets completos: '+home+'–'+away+'. '+completed.map(({set,score:[a,b],winner})=>'Set '+set+': '+a+'–'+b+' ('+(winner===0?'Son Ferrer':rival)+', '+Math.abs(a-b)+' puntos de margen)').join(' · ')+'.'
+  : 'Aún no hay sets completados en el marcador.';
+ const swings=completed.slice(1).filter((s,i)=>s.winner===0&&completed[i].winner===1).map(s=>'Son Ferrer ganó el set '+s.set+' ('+s.score.join('–')+') después de perder el anterior.');
+ const directGap=direct(our)-direct(their);
+ const winnerOfDirect=directGap>0?'Son Ferrer':rival;
+ const comparison=directGap?' '+winnerOfDirect+' sumó '+Math.abs(directGap)+' puntos directos más.':' Ambos equipos anotaron los mismos puntos directos.';
+ const attack=p=>reads(p,'kill')+' ganadores y '+reads(p,'ae')+' errores; eficacia '+percent(reads(p,'kill')-reads(p,'ae'),reads(p,'at'));
+ const reception=p=>reads(p,'re')+' errores'+(p.rt?' y '+reads(p,'rp')+' recepciones positivas de '+p.rt+' anotadas':' (sin volumen de recepción suficiente para valorar la calidad)');
+ const players=current.players.map((p,i)=>({p,i,d:direct(p),e:errors(p)})).filter(x=>x.d||x.e);
+ const ranked=[...players].sort((a,b)=>(b.d-b.e)-(a.d-a.e)||b.d-a.d||a.i-b.i).slice(0,5);
+ const attackLeaders=players.filter(x=>x.p.kill>0).sort((a,b)=>b.p.kill-a.p.kill||a.i-b.i);
+ const leaders=[...players].sort((a,b)=>b.d-a.d||a.i-b.i).filter(x=>x.d>0).slice(0,3);
+ const name=({p,i})=>esc(p.name||('Jugadora '+(i+1)))+(p.number!==''&&p.number!=null?' (#'+esc(p.number)+')':'');
+ const priorities=[
+  [reads(our,'ae'),'Ataque: practicar la resolución de balones difíciles y elegir cuándo arriesgar para reducir los errores.'],
+  [reads(our,'de')+(current.easyBallErrors||0),'Defensa: revisar la colocación tras el bloqueo, las coberturas y quién toma las bolas fáciles.'],
+  [reads(our,'se'),'Saque: alternar objetivos de precisión y presión sin aumentar los fallos.'],
+  [reads(our,'re'),'Recepción: practicar las zonas de duda y la comunicación entre receptoras.'],
+  [reads(our,'ce'),'Colocación: revisar las decisiones y la precisión con balones fuera de sistema.']
+ ].filter(([n])=>n>0).sort((a,b)=>b[0]-a[0]).slice(0,2);
+ const surplus=rest.some(n=>n<0)?'<p>Hay más puntos atribuidos por estadísticas que en el marcador de algún equipo. Revisa si hubo correcciones o dos anotaciones de la misma jugada; el informe no modifica los datos.</p>':'';
+ return '<h3>Análisis del partido</h3><p>'+scoreline+'</p>'+(swings.length?'<p>'+swings.join(' ')+'</p>':'')+
+  '<h4>De dónde vinieron los puntos</h4><table><tr><th>Origen</th><th>Son Ferrer</th><th>'+rival+'</th></tr>'+
+  row('Aces',reads(our,'ace'),reads(their,'ace'))+row('Ataques ganadores',reads(our,'kill'),reads(their,'kill'))+row('Bloqueos ganadores',reads(our,'block'),reads(their,'block'))+
+  row('Errores anotados al contrario',attributed[0][1],attributed[1][1])+row('Sin jugada identificada',...rest.map(n=>Math.max(0,n)))+
+  (surplus?row('Puntos atribuidos de más',...rest.map(n=>Math.max(0,-n))):'')+row('Total en el marcador',...points)+'</table>'+surplus+
+  (rest.some(n=>n>0)?'<p>Los puntos sin identificar están en el marcador, pero no se pueden atribuir a una jugada concreta con el registro disponible.</p>':'')+
+  '<p>Puntos directos anotados: '+direct(our)+' de Son Ferrer y '+direct(their)+' de '+rival+'.'+comparison+'</p>'+
+  '<h4>Lectura técnica</h4><p>Ataque: Son Ferrer, '+attack(our)+'; '+rival+', '+attack(their)+'. La eficacia se calcula solo con los intentos anotados.</p>'+
+  '<p>Saque y bloqueo: Son Ferrer, '+reads(our,'ace')+' aces, '+reads(our,'se')+' fallos de saque y '+reads(our,'block')+' bloqueos punto; '+rival+', '+reads(their,'ace')+', '+reads(their,'se')+' y '+reads(their,'block')+', respectivamente.</p>'+
+  '<p>Recepción: Son Ferrer, '+reception(our)+'; '+rival+', '+reception(their)+'. Defensa: '+reads(our,'de')+' errores de Son Ferrer frente a '+reads(their,'de')+' del rival.</p>'+
+  '<h4>Aportación individual</h4>'+
+  (ranked.length?'<table><tr><th>Jugadora</th><th>Puntos directos</th><th>Errores</th><th>Balance</th></tr>'+ranked.map(x=>'<tr><td>'+name(x)+'</td><td>'+x.d+'</td><td>'+x.e+'</td><td>'+(x.d-x.e>0?'+':'')+(x.d-x.e)+'</td></tr>').join('')+'</table>'+
+   (ranked[0].d-ranked[0].e>0?'<p>Mejor balance registrado: '+name(ranked[0])+' (+'+(ranked[0].d-ranked[0].e)+').</p>':'')+
+   (attackLeaders.length?'<p>Mayor aportación en ataque: '+name(attackLeaders[0])+' ('+attackLeaders[0].p.kill+' ataques ganadores).</p>':'')+
+   (leaders.length>1?'<p>'+leaders.map(name).join(', ')+' sumaron '+percent(leaders.reduce((sum,x)=>sum+x.d,0),direct(our))+' de los puntos directos del equipo.</p>':'')+
+   '<p>Balance orientativo: puntos directos menos errores anotados. No mide tiempo en pista, dificultad ni todas las aportaciones de cada posición.</p>':'<p>No hay acciones individuales suficientes para destacar aportaciones.</p>')+
+  '<h4>Qué entrenar</h4>'+(priorities.length?priorities.map(([n,tip])=>'<p>'+tip+' Errores de este tipo anotados: '+n+'.</p>').join(''):'<p>No hay errores registrados suficientes para proponer prioridades a partir de este informe.</p>');
+}
 function download(data,type,name){let u=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000)}
 $('pdf').onclick=()=>{$('report').innerHTML=report();window.print()};$('word').onclick=()=>download('\ufeff<html xmlns:w="urn:schemas-microsoft-com:office:word"><meta charset="utf-8"><style>body{font-family:Arial}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid #bbb;padding:5px;font-size:10px;white-space:normal;word-wrap:break-word;vertical-align:top}th{font-weight:bold}h1{color:#123c84}</style><body>'+report()+'</body></html>','application/msword','Son-Ferrer-'+current.date+'.doc');$('backup').onclick=()=>download(JSON.stringify({version:2,matches:db,teams},null,2),'application/json','Son-Ferrer-copia.json');$('restore').onclick=()=>$('file').click();
 function valid(data){return validMatches(data)&&data.length>0}
@@ -66,7 +120,7 @@ function recordTeamError(){if((current.easyBallErrors||0)>=9999||!canScore())ret
 $('actionPicker').onclick=e=>{const b=e.target.closest('button[data-action]');if(!b)return;selectedAction=b.dataset.action;selectedReason=null;quickRows();const active=$('actionPicker').querySelector('[data-action="'+selectedAction+'"]');if(active)active.focus({preventScroll:true})};
 $('errorPicker').onclick=e=>{const b=e.target.closest('button[data-reason]');if(b){selectedReason=b.dataset.reason;quickRows()}};
 $('quickPlayers').onclick=e=>{if(e.target.closest('button[data-opponent]')){recordOpponentAction();return}if(e.target.closest('button[data-team-error]')){if(selectedAction==='missed')recordTeamError();return}const b=e.target.closest('button[data-player]');if(!b||!selectedAction)return;recordAction(+b.dataset.player,selectedAction)};
-$('undo').onclick=()=>{const last=history[history.length-1];if(!last||last.match!==current.id||last.after!==statSnapshot())return;const previous=JSON.parse(history.pop().before);Object.assign(current,previous);courtDraft=[...statsPlayerIds()];courtDraftFor=current.id;save();$('status').value=current.status;renderSets();rows();$('actionStatus').textContent=storageOK?'Última acción deshecha y guardada.':'Acción deshecha. No se pudo guardar: descarga una copia.'};
+$('undo').onclick=()=>{const last=history[history.length-1];if(!last||last.match!==current.id||last.after!==statSnapshot())return;const previous=JSON.parse(history.pop().before);Object.assign(current,previous);save();$('status').value=current.status;renderSets();rows();$('actionStatus').textContent=storageOK?'Última acción deshecha y guardada.':'Acción deshecha. No se pudo guardar: descarga una copia.'};
 
 
 const teamsKey='sonferrer-teams-v1';let teams=[];let editingTeam=null;let rosterDraft=[{number:'',name:''}];
