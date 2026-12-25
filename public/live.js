@@ -1,14 +1,15 @@
 function renderLiveScore(){
  const active=current.activeSet||0,s=current.sets[active];
- $('activeSet').innerHTML=current.sets.map((set,i)=>'<option value="'+i+'" '+(i===active?'selected':'')+'>Set '+(i+1)+'</option>').join('');
+ $('activeSet').innerHTML=matchSets().map((set,i)=>'<option value="'+i+'" '+(i===active?'selected':'')+'>Set '+(i+1)+'</option>').join('');
  $('liveScore').textContent=(s[0]||0)+' – '+(s[1]||0);
- const finished=result().some(n=>n>=3)||setWinner(s,active)!==null;
+ const finished=matchFinished()||setWinner(s,active)!==null;
  $('homePoint').disabled=finished;$('awayPoint').disabled=finished;
  $('removeHomePoint').disabled=(+s[0]||0)<=0;$('removeAwayPoint').disabled=(+s[1]||0)<=0;
 }
 function canScore(){
  const i=current.activeSet||0,s=current.sets[i];
- if(result().some(n=>n>=3)){$('actionStatus').textContent='Partido finalizado. Usa Deshacer o corrige el marcador de sets.';return false}
+ if(current.bestOf===3&&i>0&&matchSets().slice(0,i).some((set,j)=>setWinner(set,j)===null)){$('actionStatus').textContent='Termina el set anterior antes de seguir.';return false}
+ if(matchFinished()){$('actionStatus').textContent='Partido finalizado. Usa Deshacer o corrige el marcador de sets.';return false}
  if(setWinner(s,i)!==null){$('actionStatus').textContent='Este set ya ha terminado. Selecciona el siguiente set.';return false}
  if(s.some(n=>+n>=199)){$('actionStatus').textContent='Se ha alcanzado el límite del marcador.';return false}
  return true;
@@ -16,7 +17,7 @@ function canScore(){
 function addScore(side){
  const i=current.activeSet||0,s=current.sets[i];current.sets[i]=[String(+s[0]||0),String(+s[1]||0)];current.sets[i][side]=String(+current.sets[i][side]+1);
  current.status='En juego';
- if(setWinner(current.sets[i],i)!==null){if(result().some(n=>n>=3))current.status='Finalizado';else if(i<4)current.activeSet=i+1}
+ if(setWinner(current.sets[i],i)!==null){if(matchFinished())current.status='Finalizado';else if(i<matchMaxSets()-1)current.activeSet=i+1}
  $('status').value=current.status;
 }
 function manualPoint(side){if(!canScore())return;const before=statSnapshot(),set=(current.activeSet||0)+1;addScore(side);pushHistory(before);save();renderSets();rows();$('actionStatus').textContent='Punto '+(side===0?'Son Ferrer':'rival')+' · Set '+set+' · Sin estadística individual'}
@@ -25,7 +26,7 @@ function removePoint(side){
  const i=current.activeSet||0,points=+current.sets[i][side]||0;
  if(points<=0){$('actionStatus').textContent='No se pueden restar puntos: el marcador ya está a cero.';return}
  const before=statSnapshot();current.sets[i][side]=String(points-1);
- if(result().some(n=>n>=3))current.status='Finalizado';else if(current.status==='Finalizado')current.status='En juego';
+ if(matchFinished())current.status='Finalizado';else if(current.status==='Finalizado')current.status='En juego';
  $('status').value=current.status;pushHistory(before);save();renderSets();rows();
  $('actionStatus').textContent='−1 punto '+(side===0?'Son Ferrer':'rival')+' · Set '+(i+1)+' · Corrección del marcador; estadísticas conservadas.';
 }
@@ -63,7 +64,7 @@ function courtReport(){return '<h3>Pista y cambios</h3><p>En pista al cerrar el 
 function initializeLive(){initializeLibero();
  $('homePoint').onclick=()=>manualPoint(0);$('awayPoint').onclick=()=>manualPoint(1);
  $('removeHomePoint').onclick=()=>removePoint(0);$('removeAwayPoint').onclick=()=>removePoint(1);
- $('activeSet').onchange=()=>{const i=+$('activeSet').value;if(!Number.isInteger(i)||i<0||i>4)return;current.activeSet=i;history.length=0;save();quickRows()};
+ $('activeSet').onchange=()=>{const i=+$('activeSet').value;if(!Number.isInteger(i)||i<0||i>=matchMaxSets())return;current.activeSet=i;history.length=0;save();quickRows()};
  $('openCourt').onclick=()=>{$('courtManager').open=!$('courtManager').open};
  $('courtChoices').onchange=e=>{const input=e.target,id=input.dataset.courtPlayer;if(!courtPlayer(id))return;if(!toggleCourtPlayer(id,input.checked)){input.checked=!input.checked;return}const checkbox=Array.from($('courtChoices').querySelectorAll('[data-court-player]')).find(el=>el.dataset.courtPlayer===id);if(checkbox)checkbox.focus({preventScroll:true})};
 }
