@@ -21,14 +21,28 @@ async function stateAPI(request,env){
  if(!row)return json({error:'Hay una versión más reciente en otro dispositivo'},409);
  return json({revision:row.revision,data:input.data});
 }
+// Read only the public calendar fields; never pass user data or auth headers to the trip app.
+async function copaFixturesAPI(request){
+ if(request.method!=='GET')return json({error:'Método no permitido'},405);
+ try{
+  const res=await fetch('https://son-ferrer-copa-almeria-2026.jumaib.workers.dev/api/partidos',{headers:{Accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+  if(!res.ok)return json({error:'Calendario temporalmente no disponible'},503);
+  const items=await res.json();
+  if(!Array.isArray(items)||items.length<3||items.length>20)throw Error('invalid calendar');
+  const label=v=>typeof v==='string'&&v.trim().length>0&&v.length<=200;
+  if(items.some(m=>!m||!Number.isInteger(m.dia)||m.dia<27||m.dia>30||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(m.hora)||!label(m.rival)||!label(m.pabellon)||!label(m.fase)||!/^\d{1,2}$/.test(String(m.pista))))throw Error('invalid fixture');
+  return json(items.map(m=>({dia:m.dia,hora:m.hora,rival:m.rival,pabellon:m.pabellon,pista:m.pista,fase:m.fase})));
+ }catch{return json({error:'Calendario temporalmente no disponible'},503)}
+}
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
   try{
    if(path==='/api/state')return await stateAPI(request,env);
+   if(path==='/api/copa-fixtures'){if(!request.headers.get('oai-authenticated-user-id'))return json({error:'Inicia sesión'},401);return await copaFixturesAPI(request)}
    if(!['GET','HEAD'].includes(request.method))return new Response('Método no permitido',{status:405});
    const asset=ASSETS[path==='/'?'/index.html':path];if(!asset)return new Response('No encontrado',{status:404});
-   return new Response(request.method==='HEAD'?null:asset.content,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"}});
+   return new Response(request.method==='HEAD'?null:asset.content,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://son-ferrer-copa-almeria-2026.jumaib.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'"}});
   }catch(error){console.error(JSON.stringify({event:'request_failed',path,message:error.message}));return json({error:'No se pudo guardar. Tus cambios siguen en este dispositivo; reintenta la sincronización.'},500)}
  }
 };
