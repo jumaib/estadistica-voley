@@ -51,7 +51,7 @@ console.log('PASS: connect read-only; explicit audience, cancel no write; new pr
 sending=true;control.markSending();scheduled.find(b=>b.id==='new').status.lifeCycleStatus='live';stream.status.streamStatus='active';tick();await sleep();
 const originalNow=Date.now;Date.now=()=>originalNow()+61*60*1000;tick();await sleep();
 assert.equal(sending,true);assert.equal(stopCalls,0);assert.match($('ytAuthStatus').textContent,/vídeo continúa/);assert.equal($('ytConnect').disabled,true);assert.equal($('ytFinish').disabled,false);
-await $('ytFinish').onclick();assert.equal(sending,false);assert.equal(stopCalls,1);assert.equal($('ytConnect').textContent,'Reconectar y finalizar');assert.equal($('ytConnect').disabled,false);
+await $('ytFinish').onclick();assert.equal(sending,true);await $('ytFinish').onclick();assert.equal(sending,false);assert.equal(stopCalls,1);assert.equal($('ytConnect').textContent,'Reconectar y finalizar');assert.equal($('ytConnect').disabled,false);
 $('ytConnect').onclick();await sleep();await sleep();assert.equal(scheduled.find(b=>b.id==='new').status.lifeCycleStatus,'complete');assert.equal(scheduled.find(b=>b.id==='old').status.lifeCycleStatus,'created');assert.equal(prepared,null);
 assert.equal(requests.filter(r=>r.resource==='liveBroadcasts/transition').length,1);Date.now=originalNow;
 console.log('PASS: expiration never interrupts video; explicit finish stops local; reauthorization finishes exact selected event without recreating.');
@@ -67,3 +67,4 @@ stream.status.streamStatus='active';$('ytRecover').onclick();await sleep();asser
 stream.status.streamStatus='inactive';$('ytRecover').onclick();await sleep();await sleep();assert.equal(prepared.title,'Prueba anterior');assert.equal(requests.filter(r=>r.method==='POST').length,priorWrites);
 await control.verifyPreparedForSend();stream.status.streamStatus='active';await assert.rejects(control.verifyPreparedForSend());
 console.log('PASS: exact video link; active ingest blocked; recovery on dedicated inactive HLS stream with no YouTube mutation.');
+
