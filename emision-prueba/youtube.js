@@ -6,7 +6,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  const target='@voleysonfe';
  const clientPattern=/^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
  const apiRoot='https://youtube.googleapis.com/youtube/v3/';
- let clientId='',gisReady=false,gisLoading=false,token='',expiry=0,scopes='',channelId='',events=[],prepared=null,busy=false,polling=false;
+ let clientId='',gisReady=false,gisLoading=false,token='',expiry=0,scopes='',channelId='',events=[],prepared=null,busy=false,polling=false,pendingFinish=false;
  const status=s=>$('ytStatus').textContent=s;
  const detail=s=>$('ytEventDetails').textContent=s;
  const selected=()=>events.find(b=>b.id===$('ytEvent').value)||null;
@@ -16,13 +16,17 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  function controls(){
   const b=selected(),connected=validToken()&&channelId;
   $('ytConnect').disabled=!gisReady||busy||isSending();
+  $('ytConnect').textContent=pendingFinish?'Reconectar y finalizar':prepared&&!connected?'Reconectar control de YouTube':'Conectar canal de YouTube';
+  const mins=Math.max(0,Math.ceil((expiry-Date.now()-30000)/60000));
+  $('ytAuthStatus').textContent=pendingFinish?'El envío local está detenido. Reconecta para finalizar solamente el directo seleccionado.':connected?'Control de YouTube activo · '+mins+' min restantes. El vídeo no depende de este permiso.':prepared&&isSending()?'El permiso de control ha caducado. El vídeo continúa. No recargues ni salgas de esta página. Al terminar, pulsa Finalizar y reconecta.':prepared?'Reconecta el control sin volver a crear el directo.':'';
+
   $('ytReload').disabled=!connected||busy||isSending();
   $('ytEvent').disabled=!connected||busy||isSending()||!!prepared;
   $('ytPrepare').disabled=!connected||busy||isSending()||!!prepared||!isUpcoming(b);
   $('ytCreate').disabled=!connected||busy||isSending()||!!prepared||!$('ytNewTitle').value.trim()||!['yes','no'].includes($('ytNewKids').value);
   $('ytRestore').disabled=!connected||busy||isSending()||!prepared||prepared.everSent;$('ytRestore').textContent=prepared?.changed?'Restaurar conexión anterior':'Liberar selección';
   $('ytPublish').disabled=!connected||busy||!prepared||!isSending()||prepared.live||!prepared.active;
-  $('ytFinish').disabled=!connected||busy||!prepared||!prepared.live;
+  $('ytFinish').disabled=busy||!prepared||(!prepared.live&&!(prepared.everSent&&!connected))||pendingFinish;
   $('ytSave').disabled=busy||isSending();
  }
  function apiError(e){return String(e?.message||e||'Error de conexión').slice(0,200)}
@@ -68,7 +72,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   script.onload=()=>{gisLoading=false;gisReady=!!window.google?.accounts?.oauth2;status(gisReady?'Pulsa Conectar canal de YouTube.':'No se pudo cargar Google. Prueba Safari actualizado.');controls()};
   script.onerror=()=>{gisLoading=false;status('Google no está disponible desde este navegador.');controls()};document.head.append(script);
  }
- function requestGrant(scope,after){
+ function requestGrant(scope,after,renew=false){
   if(!gisReady||!clientPattern.test(clientId)){status('Configura primero el ID de cliente OAuth.');return;}
   if(isSending()){status('No cambies de cuenta durante una emisión.');return}
   busyUI(true);
@@ -78,7 +82,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
       token=response.access_token;expiry=Date.now()+Number(response.expires_in||3600)*1000;scopes=response.scope||scope;
       try{await after()}catch(e){channelId='';status(apiError(e));}finally{busyUI(false)}
     },error_callback:error=>{status('No se pudo abrir la autorización de Google · '+String(error?.type||'error'));busyUI(false)}});
-   client.requestAccessToken({prompt:scope===scopeRead?'select_account':'consent'});
+   client.requestAccessToken({prompt:renew?'':scope===scopeRead?'select_account':'consent'});
   }catch(e){status(apiError(e));busyUI(false)}
  }
  async function getBroadcast(id){const data=await api('liveBroadcasts',{part:'id,snippet,status,contentDetails',id});const b=data.items?.find(x=>x.id===id&&x.snippet?.channelId===channelId);if(!b)throw Error('El directo no pertenece al canal autorizado.');return b}
@@ -144,7 +148,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
    controls();
   }catch(e){status(apiError(e));controls()}finally{polling=false}
  }
- function clearPrepared(){prepared=null;onClear();controls()}
+ function clearPrepared(){prepared=null;pendingFinish=false;onClear();controls()}
  const delay=ms=>new Promise(r=>setTimeout(r,ms));
  async function publish(){
   if(!prepared||!prepared.active||!isSending())throw Error('YouTube todavía no recibe la señal.');
@@ -178,7 +182,22 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  try{clientId=localStorage.getItem('sonferrer-youtube-client')||'169733220885-2ooih6l7mtr1gd8jn72qm42qo3qd7qo9.apps.googleusercontent.com'}catch{clientId='169733220885-2ooih6l7mtr1gd8jn72qm42qo3qd7qo9.apps.googleusercontent.com'}
  if(clientPattern.test(clientId)){$('ytClient').value=clientId;loadGIS();}else{$('ytSetup').open=true;status('Falta el ID de cliente OAuth, que se configura una vez.');}
  $('ytSave').onclick=()=>{const v=$('ytClient').value.trim();if(!clientPattern.test(v)){status('El ID debe terminar en .apps.googleusercontent.com');return}if(prepared){status('Restaura primero el directo preparado.');return}clientId=v;token='';channelId='';try{localStorage.setItem('sonferrer-youtube-client',clientId)}catch{}$('ytSetup').open=false;loadGIS();if(gisReady)status('Configuración guardada. Pulsa Conectar canal de YouTube.');controls()};
- $('ytConnect').onclick=()=>requestGrant(scopeRead,connectAccount);
+ async function reconnectPrepared(){
+  await checkedChannel();
+  const p=prepared;if(!p){await loadEvents();return;}
+  const b=await getBroadcast(p.id);
+  if(b.contentDetails?.boundStreamId!==p.streamId)throw Error('El directo ha cambiado; no se modificará.');
+  if(b.status?.lifeCycleStatus==='complete'){clearPrepared();await loadEvents();status('El directo ya estaba finalizado.');return;}
+  p.live=b.status?.lifeCycleStatus==='live';
+  if(pendingFinish){
+   if(!p.live){pendingFinish=false;status('No está en directo. El vídeo local está detenido. No se modificará.');controls();return;}
+   await finish();return;
+  }
+  await refreshPrepared();
+  status(p.live?'EN DIRECTO · '+p.title:'Control recuperado · '+p.title);
+ }
+ $('ytConnect').onclick=()=>prepared?requestGrant(scopeWrite,reconnectPrepared,true):requestGrant(scopeRead,connectAccount);
+
  $('ytReload').onclick=async()=>{busyUI(true);try{await loadEvents()}catch(e){status(apiError(e))}finally{busyUI(false)}};
  $('ytEvent').onchange=showDetail;
  $('ytNewTitle').oninput=controls;
@@ -199,8 +218,20 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  };
  $('ytRestore').onclick=async()=>{if(!window.confirm(prepared?.changed?'¿Restaurar la conexión anterior de este directo?':'¿Liberar la selección del directo?'))return;busyUI(true);try{await restore()}catch(e){status(apiError(e))}finally{busyUI(false)}};
  $('ytPublish').onclick=async()=>{if(!prepared||!window.confirm('¿Publicar el directo '+prepared.title+' con la visibilidad configurada en YouTube?'))return;busyUI(true);try{await publish()}catch(e){status(apiError(e))}finally{busyUI(false)}};
- $('ytFinish').onclick=async()=>{if(!prepared||!window.confirm('¿Finalizar el directo '+prepared.title+'?'))return;busyUI(true);try{await finish()}catch(e){status(apiError(e))}finally{busyUI(false)}};
- setInterval(refreshPrepared,5000);controls();
+ $('ytFinish').onclick=async()=>{
+  if(!prepared||!window.confirm('¿Finalizar el directo «'+prepared.title+'»?'))return;
+  busyUI(true);
+  try{
+   if(!validToken()||!channelId){pendingFinish=true;await onStop();status('Envío detenido. Pulsa «Reconectar y finalizar» para cerrar el mismo directo en YouTube.');return;}
+   await finish();
+  }catch(e){
+   if(!validToken()||!channelId){pendingFinish=true;await onStop();status('Permiso caducado. Envío detenido; pulsa «Reconectar y finalizar».');}
+   else status(apiError(e));
+  }finally{busyUI(false)}
+ };
+
+ setInterval(()=>{controls();refreshPrepared()},5000);controls();
  return {controls,async verifyPreparedForSend(){if(!prepared)throw Error('Selecciona primero el directo de YouTube.');const [b,t]=await Promise.all([getBroadcast(prepared.id),getStream(prepared.streamId)]);if(!isUpcoming(b)||b.contentDetails?.boundStreamId!==prepared.streamId||!t||t.status?.streamStatus==='active')throw Error('El directo ha cambiado o ya está recibiendo vídeo. No se empezará otro envío.');},markSending(){if(prepared)prepared.everSent=true;controls()},isPrepared(){return !!prepared},onStop(){controls();refreshPrepared()}};
 }
+
 
