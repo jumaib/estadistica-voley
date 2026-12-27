@@ -1,0 +1,9 @@
+node_modules/
+access.token
+access.hash
+emision.js
+worker.mjs
+*.ts
+*.m3u8
+*.mp4
+*.png
