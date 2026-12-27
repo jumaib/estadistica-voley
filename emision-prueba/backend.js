@@ -1,5 +1,5 @@
 const hdr={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow','Permissions-Policy':'camera=(self), microphone=(self)'};
-const csp="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const csp="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src 'self' https://youtube.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; media-src 'self' blob:; worker-src 'self' blob:; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 function json(o,status=200){return Response.json(o,{status,headers:hdr})}
 function bytes(base64){return Uint8Array.from(atob(base64),c=>c.charCodeAt(0))}
 async function auth(req){const match=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('authorization')||'');if(!match)return false;const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(match[1])),hash=Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');let diff=0;for(let i=0;i<64;i++)diff|=hash.charCodeAt(i)^ACCESS_HASH.charCodeAt(i);return diff===0}
@@ -30,7 +30,7 @@ async function ingest(req,url){
 export default {async fetch(req,env){const url=new URL(req.url);try{
  if(url.pathname.startsWith('/api/')){if(!await auth(req))return json({error:'Acceso privado necesario'},401);if(url.pathname==='/api/score'&&req.method==='GET')return await score(env);if(url.pathname.startsWith('/api/ingest/'))return await ingest(req,url);return json({error:'No encontrado'},404)}
  if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Método no permitido'},405);
- if(url.pathname==='/'){return new Response(PAGE,{headers:{...hdr,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp}})}
+ if(url.pathname==='/'){return new Response(PAGE,{headers:{...hdr,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp,'Cross-Origin-Opener-Policy':'same-origin-allow-popups','Referrer-Policy':'strict-origin-when-cross-origin'}})}
  if(url.pathname==='/emision.js'){return new Response(bytes(CLIENT_GZIP),{encodeBody:'manual',headers:{...hdr,'Content-Type':'text/javascript; charset=utf-8','Content-Encoding':'gzip'}})}
  if(url.pathname==='/licencias')return new Response(LICENSES,{headers:{...hdr,'Content-Type':'text/plain; charset=utf-8'}});
  return new Response('No encontrado',{status:404,headers:hdr})
