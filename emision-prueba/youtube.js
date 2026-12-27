@@ -6,7 +6,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  const target='@voleysonfe';
  const clientPattern=/^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
  const apiRoot='https://youtube.googleapis.com/youtube/v3/';
- let clientId='',gisReady=false,gisLoading=false,token='',expiry=0,scopes='',channelId='',events=[],prepared=null,busy=false,polling=false,pendingFinish=false;
+ let clientId='',gisReady=false,gisLoading=false,token='',expiry=0,scopes='',channelId='',events=[],prepared=null,busy=false,polling=false,pendingFinish=false,publishConfirmUntil=0,finishConfirmUntil=0;
  const status=s=>$('ytStatus').textContent=s;
  const detail=s=>$('ytEventDetails').textContent=s;
  const selected=()=>events.find(b=>b.id===$('ytEvent').value)||null;
@@ -35,7 +35,9 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
 
   $('ytCreate').disabled=!connected||busy||isSending()||!!prepared||!$('ytNewTitle').value.trim()||!['yes','no'].includes($('ytNewKids').value);
   $('ytRestore').disabled=!connected||busy||isSending()||!prepared||prepared.everSent;$('ytRestore').textContent=prepared?.changed?'Restaurar conexión anterior':'Liberar selección';
-  $('ytPublish').disabled=!connected||busy||!prepared||!isSending()||prepared.live||!prepared.active;
+  $('ytPublish').disabled=!connected||busy||!prepared||!isSending()||prepared.live||!prepared.active||prepared.transitioning;
+  $('ytPublish').textContent=publishConfirmUntil>Date.now()?'Confirmar publicación':'PUBLICAR EN YOUTUBE';
+  $('ytFinish').textContent=finishConfirmUntil>Date.now()?'Confirmar finalización':'Finalizar en YouTube';
   $('ytFinish').disabled=busy||!prepared||(!prepared.live&&!(prepared.everSent&&!connected))||pendingFinish;
   $('ytSave').disabled=busy||isSending();
  }
@@ -167,15 +169,17 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
    if(!prepared)return;
    if(b.contentDetails?.boundStreamId!==prepared.streamId){status('El directo cambió de conexión en YouTube; no envíes vídeo.');await onStop();clearPrepared();return}
    prepared.live=b.status?.lifeCycleStatus==='live';
+   prepared.transitioning=['liveStarting','testStarting'].includes(b.status?.lifeCycleStatus);
    prepared.active=s?.status?.streamStatus==='active';
    if(isSending())prepared.everSent=true;
    if(prepared.live)status(prepared.active?'EN DIRECTO · '+prepared.title+' · YouTube recibe vídeo.':'Directo abierto en YouTube · '+prepared.title+' · sin señal de vídeo.');
    else if(b.status?.lifeCycleStatus==='complete'){status('Directo finalizado en YouTube.');await onStop();clearPrepared();return}
-   else if(prepared.active)status('YouTube está recibiendo el vídeo de '+prepared.title+'. '+(prepared.autoStart?'Esperando inicio automático.':'Puedes publicar desde aquí.'));
+   else if(prepared.transitioning)status('YouTube está iniciando el directo · '+prepared.title+' · mantén esta pantalla abierta.' );
+   else if(prepared.active&&publishConfirmUntil<=Date.now())status('YouTube está recibiendo el vídeo de '+prepared.title+'. '+(prepared.autoStart?'Esperando inicio automático.':'Puedes publicar desde aquí.'));
    controls();
   }catch(e){status(apiError(e));controls()}finally{polling=false}
  }
- function clearPrepared(){prepared=null;pendingFinish=false;onClear();controls()}
+ function clearPrepared(){prepared=null;pendingFinish=false;publishConfirmUntil=0;finishConfirmUntil=0;onClear();controls()}
  const delay=ms=>new Promise(r=>setTimeout(r,ms));
  async function publish(){
   if(!prepared||!prepared.active||!isSending())throw Error('YouTube todavía no recibe la señal.');
@@ -252,9 +256,16 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   else{busyUI(true);prepare(b.id).catch(e=>status(apiError(e))).finally(()=>busyUI(false))}
  };
  $('ytRestore').onclick=async()=>{if(!window.confirm(prepared?.changed?'¿Restaurar la conexión anterior de este directo?':'¿Liberar la selección del directo?'))return;busyUI(true);try{await restore()}catch(e){status(apiError(e))}finally{busyUI(false)}};
- $('ytPublish').onclick=async()=>{if(!prepared||!window.confirm('¿Publicar el directo '+prepared.title+' con la visibilidad configurada en YouTube?'))return;busyUI(true);try{await publish()}catch(e){status(apiError(e))}finally{busyUI(false)}};
+ $('ytPublish').onclick=async()=>{
+  if(!prepared||!prepared.active||!isSending()||prepared.live||prepared.transitioning||busy)return;
+  if(publishConfirmUntil<=Date.now()){publishConfirmUntil=Date.now()+15000;status('Pulsa Confirmar publicación para iniciar «'+prepared.title+'» ('+prepared.privacy+').');controls();return}
+  publishConfirmUntil=0;busyUI(true);try{await publish()}catch(e){status(apiError(e))}finally{busyUI(false)}
+ };
+
  $('ytFinish').onclick=async()=>{
-  if(!prepared||!window.confirm('¿Finalizar el directo «'+prepared.title+'»?'))return;
+  if(!prepared||busy)return;
+  if(finishConfirmUntil<=Date.now()){finishConfirmUntil=Date.now()+15000;status('Pulsa Confirmar finalización para cerrar «'+prepared.title+'».');controls();return;}
+  finishConfirmUntil=0;
   busyUI(true);
   try{
    if(!validToken()||!channelId){pendingFinish=true;await onStop();status('Envío detenido. Pulsa «Reconectar y finalizar» para cerrar el mismo directo en YouTube.');return;}
@@ -268,6 +279,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  setInterval(()=>{controls();refreshPrepared()},5000);controls();
  return {controls,async verifyPreparedForSend(){if(!prepared)throw Error('Selecciona primero el directo de YouTube.');const [b,t]=await Promise.all([getBroadcast(prepared.id),getStream(prepared.streamId)]);if(!(isUpcoming(b)||(prepared.resuming&&canRecover(b)))||b.contentDetails?.boundStreamId!==prepared.streamId||!t||!['inactive','ready','created'].includes(t.status?.streamStatus))throw Error('El directo ha cambiado o ya está recibiendo vídeo. No se empezará otro envío.');},markSending(){if(prepared)prepared.everSent=true;controls()},isPrepared(){return !!prepared},onStop(){controls();refreshPrepared()}};
 }
+
 
 
 
