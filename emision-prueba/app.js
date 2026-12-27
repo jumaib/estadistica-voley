@@ -1,0 +1,86 @@
+import {Output,PathedTarget,HlsOutputFormat,MpegTsOutputFormat,BufferTarget,NullTarget,MediaStreamVideoTrackSource,MediaStreamAudioTrackSource,canEncodeVideo,canEncodeAudio} from 'mediabunny';
+import {registerAacEncoder} from '@mediabunny/aac-encoder';
+const $=id=>document.getElementById(id);
+const token=new URLSearchParams(location.hash.slice(1)).get('acceso')||sessionStorage.getItem('previewAccess')||'';
+if(token){sessionStorage.setItem('previewAccess',token);history.replaceState(null,'',location.pathname)}
+const canvas=$('canvas'),ctx=canvas.getContext('2d',{alpha:false}),video=$('video');
+let matches=[],demo={rival:'EQUIPO RIVAL',home:18,away:14,setsHome:1,setsAway:0,set:2,status:'En juego'},score=demo,stream=null,frame=0,active=null,lastSync=0,hasTest=false;
+const status=s=>$('status').textContent=s;
+const setStats=()=>{const id=$('match').value;score=id==='demo'?demo:matches.find(m=>m.id===id)||null;$('demoButtons').hidden=id!=='demo';for(const el of $('demoButtons').children)el.hidden=id!=='demo';};
+$('match').onchange=setStats;$('home').onclick=()=>{demo.home++;setStats()};$('away').onclick=()=>{demo.away++;setStats()};
+async function sync(){
+ if(!token){$('sync').textContent='Sin enlace privado: solo demostración.';return}
+ try{
+ const res=await fetch('/api/score',{headers:{authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(6000)});
+ if(!res.ok)throw Error('No se pudo leer el marcador');
+ const data=await res.json();matches=data.matches;const opts=$('match'),old=opts.value,existing=Array.from(opts.options).map(x=>x.value).join('|'),next=['demo',...matches.map(x=>x.id)].join('|');
+ if(existing!==next){opts.replaceChildren(new Option('Demostración (marcador de ejemplo)','demo'),...matches.map(m=>new Option(m.date+' · '+m.category+' · '+m.rival,m.id)));opts.value=old==='demo'?'demo':matches.some(x=>x.id===old)?old:'demo';if(!lastSync&&matches.some(m=>m.status==='En juego'))opts.value=matches.find(m=>m.status==='En juego').id;}
+ lastSync=Date.now();setStats();$('sync').textContent='Marcador conectado · '+matches.length+' partidos recientes · '+new Date().toLocaleTimeString('es-ES');
+ }catch{$('sync').textContent='Marcador sin conexión. Se conserva el último resultado; reintentando…';}
+}
+let polling=false;async function poll(){if(!polling){polling=true;await sync();polling=false;}setTimeout(poll,2300)}poll();
+function textFit(text,x,y,max,size,color,weight=700){ctx.font=weight+' '+size+'px system-ui';while(ctx.measureText(text).width>max&&size>15)ctx.font=weight+' '+(--size)+'px system-ui';ctx.fillStyle=color;ctx.fillText(text,x,y);}
+function draw(){
+ const w=1280,h=720;ctx.fillStyle='#061322';ctx.fillRect(0,0,w,h);
+ if(stream&&video.readyState>=2&&video.videoWidth){const sw=video.videoWidth,sh=video.videoHeight,scale=Math.max(w/sw,h/sh);ctx.drawImage(video,(w-sw*scale)/2,(h-sh*scale)/2,sw*scale,sh*scale)}
+ else{ctx.fillStyle='#273e51';ctx.fillRect(0,h*.48,w,h*.52);ctx.strokeStyle='#e7e9f1';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(w*.1,h*.69);ctx.lineTo(w*.9,h*.69);ctx.moveTo(w*.31,h*.48);ctx.lineTo(w*.19,h);ctx.moveTo(w*.69,h*.48);ctx.lineTo(w*.81,h);ctx.stroke();textFit('VISTA PREVIA · ACTIVA LA CÁMARA',270,340,750,28,'#a8b8cd',600)}
+ if(score){const s=score,x=28,y=26,bw=390,rh=46;ctx.fillStyle='rgba(9,24,51,.93)';ctx.fillRect(x,y,bw,2*rh+36);ctx.fillStyle='#ffdc37';ctx.fillRect(x,y,7,2*rh+36);ctx.fillStyle='#153572';ctx.fillRect(x+7,y,bw-7,rh);ctx.fillStyle='#25364d';ctx.fillRect(x+7,y+rh,bw-7,rh);ctx.fillStyle='#ffdc37';ctx.fillRect(x+bw-82,y,50,rh);ctx.fillStyle='#e9eef8';ctx.fillRect(x+bw-82,y+rh,50,rh);
+ textFit('SON FERRER',x+18,y+31,290,25,'#fff');textFit(s.rival.toUpperCase(),x+18,y+rh+31,265,24,'#fff');
+ ctx.textAlign='center';textFit(String(s.home),x+bw-57,y+32,45,29,'#142341',900);textFit(String(s.away),x+bw-57,y+rh+32,45,29,'#142341',900);textFit(String(s.setsHome),x+bw-16,y+29,28,21,'#fff');textFit(String(s.setsAway),x+bw-16,y+rh+29,28,21,'#fff');ctx.textAlign='left';textFit('SET '+s.set+'   ·   PUNTOS / SETS'+(s.status==='Finalizado'?' · FINAL':''),x+17,y+2*rh+24,bw-26,15,'#d7e2f5',650);
+ if(s!==demo&&Date.now()-lastSync>15000)textFit('MARCADOR SIN CONEXIÓN',x,y+2*rh+60,480,19,'#ffb03a')}
+ frame=requestAnimationFrame(draw);
+}draw();
+function refreshButtons(){const ready=!!stream&&!active;$('test').disabled=!ready;$('go').disabled=!ready||!hasTest||!$('confirm').checked||!$('key').value.trim()||!token;$('end').disabled=!active||!active.live;$('camera').disabled=!!stream||!!active;$('stop').disabled=!stream||!!active;$('match').disabled=!!active&&active.live;}
+$('confirm').onchange=refreshButtons;$('key').oninput=refreshButtons;
+$('camera').onclick=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw Error('El navegador no permite acceso a la cámara. Abre en Safari.');stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:25,max:30}},audio:{echoCancellation:false,noiseSuppression:false,channelCount:1}});video.srcObject=stream;await video.play();hasTest=false;status('Cámara activada. Vista previa local, todavía no estás emitiendo.');stream.getTracks().forEach(t=>t.onended=()=>{if(active)stopEncode('La cámara o el micrófono se han interrumpido.');});}catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;status('No se pudo activar: '+e.message)}refreshButtons()};
+$('stop').onclick=()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;hasTest=false;status('Cámara apagada. No se está emitiendo.');refreshButtons()};
+async function checkEncoder(){
+ if(!canvas.captureStream)throw Error('Este navegador no admite capturar la imagen con marcador. Prueba Safari actualizado.');
+ const v=await canEncodeVideo('avc',{width:1280,height:720,bitrate:2500000}); let a=await canEncodeAudio('aac',{numberOfChannels:1,sampleRate:48000,bitrate:96000}); if(!a){registerAacEncoder();a=await canEncodeAudio('aac',{numberOfChannels:1,sampleRate:48000,bitrate:96000});}
+ if(!v||!a)throw Error('Codificación no compatible: '+(!v?'H.264 ':'')+(!a?'AAC ':'')+'. Prueba Safari y comprueba la versión de iOS.');
+}
+async function pushFile(name,buffer,key){
+ const type=name.endsWith('.ts')?'video/mp2t':'application/vnd.apple.mpegurl';let last='';for(let i=0;i<3;i++){try{const r=await fetch('/api/ingest/'+name,{method:'POST',headers:{authorization:'Bearer '+token,'X-YouTube-Key':key,'Content-Type':type},body:buffer,signal:AbortSignal.timeout(10000)});if(r.ok)return;last='YouTube: HTTP '+r.status;if(r.status<500&&r.status!==429)break;}catch{last='Conexión interrumpida';}await new Promise(r=>setTimeout(r,300*(i+1)));}throw Error(last||'Error de subida');
+}
+async function startEncode(live){
+ if(active||!stream)return;
+ if(live&&(!hasTest||!$('confirm').checked||!token))return;
+ const key=live?$('key').value.trim():'',prefix='m'+crypto.randomUUID().replaceAll('-',''),files=new Map();
+ if(live&&!/^[a-zA-Z0-9_-]{8,160}$/.test(key)){status('Revisa la clave HLS.');return}
+ if(live)$('key').value='';
+ const state={live,stopping:false,segments:0,bytes:0,key,files,started:Date.now(),fault:false};
+ active=state;refreshButtons();$('encoding').textContent='Comprobando codificadores…';
+ try{
+ await checkEncoder();if(!stream.getAudioTracks().length)throw Error('No hay micrófono disponible.');
+ state.capture=canvas.captureStream(25);
+ state.output=new Output({format:new HlsOutputFormat({segmentFormat:new MpegTsOutputFormat(),targetDuration:2,live:true,maxLiveSegmentCount:4,getPlaylistPath:()=>prefix+'.m3u8',getSegmentPath:info=>prefix+'-'+info.n+'.ts'}),target:new PathedTarget('',({path,isRoot})=>isRoot?new NullTarget():new BufferTarget({onFinalize:async buffer=>{
+     if(state.fault)return;const name=String(path).split('/').pop();if(!name||!name.startsWith(prefix))return;
+     if(name.endsWith('.m3u8')){let manifest=new TextDecoder().decode(buffer);if([...manifest.matchAll(/#EXTINF:([0-9.]+)/g)].some(v=>Number(v[1])>5))throw Error('Segmento demasiado largo. Reduce la carga del iPhone y reinicia.');manifest=manifest.replace(/#EXT-X-TARGETDURATION:[0-9]+/,'#EXT-X-TARGETDURATION:5');buffer=new TextEncoder().encode(manifest).buffer;}
+     if(name.endsWith('.ts')){state.segments++;state.bytes+=buffer.byteLength;if(!live&&files.size<8)files.set(name,buffer);}
+     if(live){await pushFile(name,buffer,state.key);$('sendStatus').textContent='YouTube ha aceptado '+state.segments+' segmentos · '+Math.round((Date.now()-state.started)/1000)+' s. Confirma la vista previa en Studio.';}
+     else if(name.endsWith('.m3u8'))files.set(name,buffer);
+ }}))});
+ state.v=new MediaStreamVideoTrackSource(state.capture.getVideoTracks()[0],{codec:'avc',bitrate:2500000,keyFrameInterval:2,latencyMode:'realtime'},{frameRate:25});
+ state.a=new MediaStreamAudioTrackSource(stream.getAudioTracks()[0],{codec:'aac',bitrate:96000,transform:{numberOfChannels:1,sampleRate:48000}});
+ state.output.addVideoTrack(state.v,{frameRate:25});state.output.addAudioTrack(state.a);
+ state.v.errorPromise.catch(e=>stopEncode(e.message));state.a.errorPromise.catch(e=>stopEncode(e.message));
+ await state.output.start();
+ $('encoding').textContent=live?'Codificación activa. Mantén el iPhone desbloqueado.':'Codificando 10 segundos de prueba local…';
+ if(live)$('sendStatus').textContent='Enviando; espera la vista previa de YouTube Studio.';
+ else state.timer=setTimeout(()=>stopEncode(),10000);
+ try{state.wake=await navigator.wakeLock?.request('screen')}catch{}
+ }catch(e){await stopEncode(e.message||'No se pudo iniciar');}
+}
+async function stopEncode(error){
+ const s=active;if(!s||s.stopping)return;s.stopping=true;clearTimeout(s.timer);if(error)s.fault=true;
+ try{if(s.output?.state==='started'){if(error)await s.output.cancel();else{ s.v?.close();s.a?.close();await s.output.finalize();}}}catch(e){error=error||e.message;s.fault=true;}
+ s.capture?.getTracks().forEach(t=>t.stop());try{await s.wake?.release()}catch{}
+ s.key='';
+ if(error){$('encoding').textContent='Prueba interrumpida: '+String(error).slice(0,150);$('sendStatus').textContent=s.live?'Envío detenido. Revisa YouTube Studio.':'Sin envío a YouTube.';hasTest=false;}
+ else if(!s.live){hasTest=s.segments>=2;$('encoding').textContent=hasTest?'Prueba local superada: '+s.segments+' segmentos H.264/AAC preparados ('+Math.round(s.bytes/1024)+' KB). No se ha enviado vídeo.':'No se generaron suficientes segmentos. Repite en Safari.';window.__testFiles=s.files;}
+ else{$('sendStatus').textContent='Envío detenido. Finaliza el directo privado desde YouTube Studio si sigue abierto.';}
+ active=null;refreshButtons();
+}
+$('test').onclick=()=>startEncode(false);$('go').onclick=()=>startEncode(true);$('end').onclick=()=>stopEncode();
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&active)stopEncode('La página ha pasado a segundo plano. Mantén la web visible.');});
+refreshButtons();
