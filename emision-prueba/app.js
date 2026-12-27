@@ -60,7 +60,7 @@ async function startEncode(live){
      if(live){await pushFile(name,buffer,state.key);$('sendStatus').textContent='YouTube ha aceptado '+state.segments+' segmentos · '+Math.round((Date.now()-state.started)/1000)+' s. Confirma la vista previa en Studio.';}
      else if(name.endsWith('.m3u8'))files.set(name,buffer);
  }}))});
- state.v=new MediaStreamVideoTrackSource(state.capture.getVideoTracks()[0],{codec:'avc',bitrate:2500000,keyFrameInterval:2,latencyMode:'realtime'},{frameRate:25});
+ state.v=new MediaStreamVideoTrackSource(state.capture.getVideoTracks()[0],{codec:'avc',bitrate:2500000,keyFrameInterval:1,latencyMode:'realtime'},{frameRate:25});
  state.a=new MediaStreamAudioTrackSource(stream.getAudioTracks()[0],{codec:'aac',bitrate:96000,transform:{numberOfChannels:1,sampleRate:48000}});
  state.output.addVideoTrack(state.v,{frameRate:25});state.output.addAudioTrack(state.a);
  state.v.errorPromise.catch(e=>stopEncode(e.message));state.a.errorPromise.catch(e=>stopEncode(e.message));
