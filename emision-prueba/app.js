@@ -37,6 +37,8 @@ function updateDock(){
  document.body.classList.toggle('emitting',live);
  $('liveDock').hidden=!live;
  if(!live)return;
+ $('dockError').textContent=$('ytPublishError').textContent;
+ $('dockError').hidden=!$('dockError').textContent;
  $('dockStatus').textContent=$('ytStatus').textContent;
  $('dockSend').textContent=$('sendStatus').textContent;
  for(const [to,from] of [['dockPublish','ytPublish'],['dockFinish','ytFinish'],['dockStop','end']]){$(to).disabled=$(from).disabled;$(to).textContent=to==='dockStop'?'Detener señal':$(from).textContent;}
@@ -106,5 +108,6 @@ youtube=setupYouTube({
  onStop:()=>stopEncode(''),isSending:()=>!!active?.live,localReady:()=>hasTest
 });
 refreshButtons();
+
 
 
