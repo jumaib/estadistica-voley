@@ -156,7 +156,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   const final=await getBroadcast(p.id);if(final.status?.lifeCycleStatus!=='complete'){status('Finalización solicitada. YouTube aún no la confirma.');return;}
   status('Directo finalizado. El vídeo se conserva en el canal.');clearPrepared();await loadEvents();
  }
- try{clientId=localStorage.getItem('sonferrer-youtube-client')||'743257175235-mqpa3tmi2og8tkl09d3tri741rjjgo0o.apps.googleusercontent.com'}catch{clientId='743257175235-mqpa3tmi2og8tkl09d3tri741rjjgo0o.apps.googleusercontent.com'}
+ try{clientId=localStorage.getItem('sonferrer-youtube-client')||'169733220885-2ooih6l7mtr1gd8jn72qm42qo3qd7qo9.apps.googleusercontent.com'}catch{clientId='169733220885-2ooih6l7mtr1gd8jn72qm42qo3qd7qo9.apps.googleusercontent.com'}
  if(clientPattern.test(clientId)){$('ytClient').value=clientId;loadGIS();}else{$('ytSetup').open=true;status('Falta el ID de cliente OAuth, que se configura una vez.');}
  $('ytSave').onclick=()=>{const v=$('ytClient').value.trim();if(!clientPattern.test(v)){status('El ID debe terminar en .apps.googleusercontent.com');return}if(prepared){status('Restaura primero el directo preparado.');return}clientId=v;token='';channelId='';try{localStorage.setItem('sonferrer-youtube-client',clientId)}catch{}$('ytSetup').open=false;loadGIS();if(gisReady)status('Configuración guardada. Pulsa Conectar canal de YouTube.');controls()};
  $('ytConnect').onclick=()=>requestGrant(scopeRead,connectAccount);
