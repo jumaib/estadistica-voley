@@ -17,9 +17,11 @@ globalThis.fetch=async (url,opts)=>{
  requests.push({resource,method,body,params:Object.fromEntries(q)});
  let data;
  if(resource==='channels') data={items:[{id:'club',snippet:{title:'voleysonfe'}}]};
+ else if(resource==='liveBroadcasts'&&method==='DELETE'){scheduled=scheduled.filter(b=>b.id!==q.get('id'));data={}}
+ else if(resource==='videos')data={items:[]};
  else if(resource==='liveBroadcasts'&&method==='POST'){let b=event('new',body.snippet.title,body.status.privacyStatus);scheduled.push(b);data=b}
  else if(resource==='liveBroadcasts'&&q.has('id'))data={items:scheduled.filter(b=>b.id===q.get('id'))};
- else if(resource==='liveBroadcasts')data={items:q.get('broadcastStatus')==='upcoming'?scheduled.filter(b=>['created','ready'].includes(b.status.lifeCycleStatus)):scheduled.filter(b=>['live','testing'].includes(b.status.lifeCycleStatus))};
+ else if(resource==='liveBroadcasts')data={items:q.get('broadcastStatus')==='upcoming'?scheduled.filter(b=>['created','ready'].includes(b.status.lifeCycleStatus)):q.get('broadcastStatus')==='completed'?scheduled.filter(b=>b.status.lifeCycleStatus==='complete'):scheduled.filter(b=>['live','testing'].includes(b.status.lifeCycleStatus))};
  else if(resource==='liveStreams'&&method==='POST'){stream={id:'streamnew',snippet:{channelId:'club'},cdn:{ingestionType:'hls',ingestionInfo:{ingestionAddress:'https://a.upload.youtube.com/http_upload_hls?cid=mock-key-12345678'}},status:{streamStatus:'ready'},contentDetails:{isReusable:false}};data=stream}
  else if(resource==='liveBroadcasts/bind'){let b=scheduled.find(x=>x.id===q.get('id'));b.contentDetails.boundStreamId=q.get('streamId');b.status.lifeCycleStatus='ready';data=b}
  else if(resource==='liveStreams')data={items:stream?[stream]:[]};
@@ -68,3 +70,21 @@ stream.status.streamStatus='inactive';$('ytRecover').onclick();await sleep();awa
 await control.verifyPreparedForSend();stream.status.streamStatus='active';await assert.rejects(control.verifyPreparedForSend());
 console.log('PASS: exact video link; active ingest blocked; recovery on dedicated inactive HLS stream with no YouTube mutation.');
 
+
+
+// Cleanup only explicitly named private tests created during this particular afternoon.
+const candidates=[
+  ['deleteTest1','Prueba marcador','private','2026-12-27T15:00:00Z','complete'],
+  ['deleteTest2','Prueba marcador','private','2026-12-27T15:01:00Z','created'],
+  ['keepTest01','Prueba marcador','public','2026-12-27T15:02:00Z','created'],
+  ['keepTest02','Prueba marcador','private','2026-12-26T15:02:00Z','complete'],
+  ['keepMatch01','Son Ferrer vs Madrid','private','2026-12-27T15:03:00Z','created']
+];
+for(const [id,title,privacy,date,state] of candidates){const e=event(id,title,privacy);e.snippet.publishedAt=date;e.status.lifeCycleStatus=state;scheduled.push(e)}
+const sentBefore=requests.filter(r=>r.method==='DELETE').length;
+confirm=false;$('ytCleanup').onclick();await sleep();assert.equal(requests.filter(r=>r.method==='DELETE').length,sentBefore);
+confirm=true;$('ytCleanup').onclick();await sleep();await sleep();
+assert.deepEqual(requests.filter(r=>r.method==='DELETE').map(r=>r.params.id).sort(),['deleteTest1','deleteTest2']);
+assert.ok(scheduled.some(b=>b.id==='keepMatch01')&&scheduled.some(b=>b.id==='keepTest01')&&scheduled.some(b=>b.id==='keepTest02'));
+assert.match($('ytCleanupStatus').textContent,/2 pruebas privadas eliminadas/);
+console.log('PASS: cleanup cancelled no writes; deletes exactly today’s private named tests, preserves other dates, public tests and matches.');
