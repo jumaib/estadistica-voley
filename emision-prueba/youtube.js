@@ -26,6 +26,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   $('ytAuthStatus').textContent=pendingFinish?'El envío local está detenido. Reconecta para finalizar solamente el directo seleccionado.':connected?'Control de YouTube activo · '+mins+' min restantes. El vídeo no depende de este permiso.':prepared&&isSending()?'El permiso de control ha caducado. El vídeo continúa. No recargues ni salgas de esta página. Al terminar, pulsa Finalizar y reconecta.':prepared?'Reconecta el control sin volver a crear el directo.':'';
 
   $('ytReload').disabled=!connected||busy||isSending();
+  $('ytCleanup').disabled=!connected||busy||isSending();
   $('ytEvent').disabled=!connected||busy||isSending()||!!prepared;
   $('ytPrepare').disabled=!connected||busy||isSending()||!!prepared||!isUpcoming(b);
   $('ytWatch').disabled=!watchURL(b)||isSending();
@@ -129,6 +130,47 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   $('ytHelp').textContent=prepared.autoStart?'Atención: este directo tiene inicio automático. Al confirmar el envío puede empezar a emitirse sin otro paso.':'Envía primero la señal y, cuando YouTube confirme que la recibe, podrás publicar el directo.';
   controls();
  }
+ function isTodayTest(b){
+  const created=Date.parse(b.snippet?.publishedAt||b.snippet?.scheduledStartTime||'');
+  return b.snippet?.channelId===channelId&&String(b.snippet?.title||'').trim().toLowerCase()==='prueba marcador'&&b.status?.privacyStatus==='private'&&created>=Date.parse('2026-12-27T14:45:00Z')&&created<Date.parse('2026-12-27T23:00:00Z');
+ }
+ async function cleanupTodayTests(){
+  await checkedChannel();
+  const by=await Promise.all([listByStatus('upcoming'),listByStatus('active'),listByStatus('completed')]);
+  const tests=[...new Map(by.flat().filter(isTodayTest).map(b=>[b.id,b])).values()];
+  const note=text=>$('ytCleanupStatus').textContent=text;
+  if(!tests.length){note('No quedan pruebas privadas de marcador de hoy. No se ha borrado ningún partido.');return;}
+  const labels=tests.map(b=>b.snippet.title+' · '+new Date(b.snippet.scheduledStartTime||b.snippet.publishedAt).toLocaleString('es-ES',{timeZone:'Europe/Madrid'})+' · '+b.status.lifeCycleStatus).join('\n');
+  if(!window.confirm('Se eliminarán únicamente estas '+tests.length+' pruebas privadas de hoy:\n'+labels+'\nEl borrado es definitivo. Ningún partido programado se modificará. ¿Borrar?')){note('Borrado cancelado.');return;}
+  let done=0,errors=[];
+  for(const candidate of tests){
+   try{
+    let b=await getBroadcast(candidate.id);
+    if(!isTodayTest(b))throw Error('El título, la fecha o la privacidad han cambiado.');
+    const streamId=b.contentDetails?.boundStreamId;const stream=await getStream(streamId);
+    if(streamId&&!stream)throw Error('No se pudo verificar su conexión.');
+    if(stream?.status?.streamStatus==='active')throw Error('Aún está recibiendo señal; detén primero esa prueba.');
+    if(b.status?.lifeCycleStatus==='live'){
+     await api('liveBroadcasts/transition',{id:b.id,broadcastStatus:'complete',part:'id,status'},{method:'POST'});
+     for(let i=0;i<8;i++){await delay(1000);b=await getBroadcast(b.id);if(b.status?.lifeCycleStatus==='complete')break;}
+     if(b.status?.lifeCycleStatus!=='complete')throw Error('No se ha podido confirmar su finalización.');
+    }
+    await api('liveBroadcasts',{id:b.id},{method:'DELETE'});
+    const videos=await api('videos',{part:'id,snippet,status',id:b.id});
+    const v=videos.items?.find(x=>x.id===b.id);
+    if(v){
+     if(!isTodayTest(v))throw Error('El vídeo restante no coincide con la prueba privada; no se ha borrado.');
+     await api('videos',{id:b.id},{method:'DELETE'});
+    }
+    const check=await api('videos',{part:'id',id:b.id});
+    if(check.items?.some(x=>x.id===b.id))throw Error('El vídeo todavía aparece en YouTube.');
+    if(prepared?.id===b.id)clearPrepared();
+    done++;
+   }catch(e){errors.push(apiError(e));}
+  }
+  await loadEvents();
+  note(done+' pruebas privadas eliminadas. '+(errors.length?errors.length+' pendientes: '+errors.join(' · '):'No se ha modificado ningún partido.'));
+ }
  async function recover(id){
   // Read only: resume an already active event solely on the dedicated HLS stream
   // created by this application. Never bind a new stream or touch an active input.
@@ -230,6 +272,12 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  $('ytConnect').onclick=()=>prepared?requestGrant(scopeWrite,reconnectPrepared,true):requestGrant(scopeRead,connectAccount);
 
  $('ytReload').onclick=async()=>{busyUI(true);try{await loadEvents()}catch(e){status(apiError(e))}finally{busyUI(false)}};
+ $('ytCleanup').onclick=()=>{
+  if(isSending()||busy)return;
+  if(!scopes.includes(scopeWrite)&&!scopes.split(' ').includes('https://www.googleapis.com/auth/youtube'))requestGrant(scopeWrite,cleanupTodayTests);
+  else{busyUI(true);cleanupTodayTests().catch(e=>$('ytCleanupStatus').textContent=apiError(e)).finally(()=>busyUI(false))}
+ };
+
  $('ytEvent').onchange=showDetail;
  $('ytWatch').onclick=()=>{const url=watchURL(selected());if(url&&!isSending())window.open(url,'_blank','noopener,noreferrer')};
  $('ytCopy').onclick=async()=>{const url=watchURL(selected());if(!url)return;try{await navigator.clipboard.writeText(url);$('ytWatchHelp').textContent='Enlace copiado. Ábrelo en el iPad o en otro móvil.';}catch{$('ytWatchHelp').textContent=url+' · Copia esta dirección en otro dispositivo.';}};
@@ -279,6 +327,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  setInterval(()=>{controls();refreshPrepared()},5000);controls();
  return {controls,async verifyPreparedForSend(){if(!prepared)throw Error('Selecciona primero el directo de YouTube.');const [b,t]=await Promise.all([getBroadcast(prepared.id),getStream(prepared.streamId)]);if(!(isUpcoming(b)||(prepared.resuming&&canRecover(b)))||b.contentDetails?.boundStreamId!==prepared.streamId||!t||!['inactive','ready','created'].includes(t.status?.streamStatus))throw Error('El directo ha cambiado o ya está recibiendo vídeo. No se empezará otro envío.');},markSending(){if(prepared)prepared.everSent=true;controls()},isPrepared(){return !!prepared},onStop(){controls();refreshPrepared()}};
 }
+
 
 
 
