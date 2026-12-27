@@ -40,6 +40,15 @@ async function authAPI(request,env,path){
  if(!owner||email!==owner.email||!equalHash(hash,owner.password_hash))return authJSON({error:'Correo o contraseña incorrectos'},401);
  return authJSON({ok:true},200,await newSession(env));
 }
+// Standalone owner-only broadcast launch. Never embed the private link in an asset.
+ASSETS["/index.html"].content=ASSETS["/index.html"].content.replace('<div class="actions"><button id="whatsapp">','<div class="actions"><a href="/api/emision-youtube" target="_blank" rel="noopener noreferrer" aria-label="Emitir en YouTube (abre en otra pestaña)" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;min-height:44px;background:#b91c1c;color:white;border-radius:8px;font-weight:700;text-decoration:none">▶ Emitir en YouTube</a><button id="whatsapp">');
+function emissionRedirect(request,env,user){
+ if(user!=='owner')return json({error:'Acceso no autorizado'},403);
+ if(request.method!=='GET')return json({error:'Método no permitido'},405);
+ let url;
+ try{url=new URL(env.YOUTUBE_EMISSION_URL);if(url.origin!=='https://voley-emision-prueba.jumaib.workers.dev'||url.pathname!=='/'||url.search||url.username||url.password||!/^#acceso=[A-Za-z0-9_%.-]+$/.test(url.hash))throw Error('invalid')}catch{return json({error:'La emisión no está configurada'},503)}
+ return new Response(null,{status:303,headers:{Location:url.href,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
+}
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
@@ -48,6 +57,7 @@ export default {
    if(path==='/'||path==='/index.html'||path.startsWith('/api/')){
     const user=await sessionOwner(request,env);
     if(!user){if(path.startsWith('/api/'))return json({error:'Tu sesión ha caducado. Inicia sesión con tu correo y contraseña.'},401);return new Response(LOGIN_HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'",'Referrer-Policy':'no-referrer'}})}
+    if(path==='/api/emision-youtube')return emissionRedirect(request,env,user);
     const headers=new Headers(request.headers);headers.set('oai-authenticated-user-id','standalone-owner');headers.delete('oai-authenticated-user-email');
     return await appWorker.fetch(new Request(request,{headers}),env);
    }
