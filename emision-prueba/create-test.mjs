@@ -6,7 +6,7 @@ class Elem {constructor(){this.value='';this.disabled=false;this.open=false;this
 const ids={};const $=id=>ids[id]??=new Elem();
 globalThis.Option=class{constructor(text,value){this.text=text;this.value=value}};
 globalThis.document={getElementById:$,createElement:()=>new Elem(),head:{append(s){s.onload()}}};
-globalThis.localStorage={getItem:()=>null,setItem(){}};
+globalThis.localStorage={getItem:()=>null,setItem(){}};globalThis.sessionStorage={getItem:()=>null,setItem(){}};
 let tick;globalThis.setInterval=cb=>{tick=cb};
 let confirm=true,requests=[],prepared=null,sending=false,stopCalls=0;
 globalThis.window={confirm:()=>confirm,google:{accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){o.callback({access_token:'mock',expires_in:3600,scope:o.scope})}}}}}}};
@@ -19,7 +19,7 @@ globalThis.fetch=async (url,opts)=>{
  if(resource==='channels') data={items:[{id:'club',snippet:{title:'voleysonfe'}}]};
  else if(resource==='liveBroadcasts'&&method==='POST'){let b=event('new',body.snippet.title,body.status.privacyStatus);scheduled.push(b);data=b}
  else if(resource==='liveBroadcasts'&&q.has('id'))data={items:scheduled.filter(b=>b.id===q.get('id'))};
- else if(resource==='liveBroadcasts')data={items:q.get('broadcastStatus')==='upcoming'?scheduled:[]};
+ else if(resource==='liveBroadcasts')data={items:q.get('broadcastStatus')==='upcoming'?scheduled.filter(b=>['created','ready'].includes(b.status.lifeCycleStatus)):scheduled.filter(b=>['live','testing'].includes(b.status.lifeCycleStatus))};
  else if(resource==='liveStreams'&&method==='POST'){stream={id:'streamnew',snippet:{channelId:'club'},cdn:{ingestionType:'hls',ingestionInfo:{ingestionAddress:'https://a.upload.youtube.com/http_upload_hls?cid=mock-key-12345678'}},status:{streamStatus:'ready'},contentDetails:{isReusable:false}};data=stream}
  else if(resource==='liveBroadcasts/bind'){let b=scheduled.find(x=>x.id===q.get('id'));b.contentDetails.boundStreamId=q.get('streamId');b.status.lifeCycleStatus='ready';data=b}
  else if(resource==='liveStreams')data={items:stream?[stream]:[]};
@@ -55,3 +55,15 @@ await $('ytFinish').onclick();assert.equal(sending,false);assert.equal(stopCalls
 $('ytConnect').onclick();await sleep();await sleep();assert.equal(scheduled.find(b=>b.id==='new').status.lifeCycleStatus,'complete');assert.equal(scheduled.find(b=>b.id==='old').status.lifeCycleStatus,'created');assert.equal(prepared,null);
 assert.equal(requests.filter(r=>r.resource==='liveBroadcasts/transition').length,1);Date.now=originalNow;
 console.log('PASS: expiration never interrupts video; explicit finish stops local; reauthorization finishes exact selected event without recreating.');
+
+
+// Recover existing dedicated HLS broadcast without modifying any YouTube resource.
+const recoverId='abcdefghijk';const old=event(recoverId,'Prueba anterior','private','streamnew');old.status.lifeCycleStatus='live';scheduled.push(old);
+stream.snippet.title='Son Ferrer · Emisión web · Prueba anterior';
+let opened='';window.open=u=>{opened=u};
+await $('ytReload').onclick();$('ytEvent').value=recoverId;$('ytEvent').onchange();assert.equal($('ytWatch').disabled,false);$('ytWatch').onclick();assert.equal(opened,'https://www.youtube.com/watch?v='+recoverId);assert.equal($('ytRecover').hidden,false);
+const priorWrites=requests.filter(r=>r.method==='POST').length;
+stream.status.streamStatus='active';$('ytRecover').onclick();await sleep();assert.equal(prepared,null);assert.equal(requests.filter(r=>r.method==='POST').length,priorWrites);
+stream.status.streamStatus='inactive';$('ytRecover').onclick();await sleep();await sleep();assert.equal(prepared.title,'Prueba anterior');assert.equal(requests.filter(r=>r.method==='POST').length,priorWrites);
+await control.verifyPreparedForSend();stream.status.streamStatus='active';await assert.rejects(control.verifyPreparedForSend());
+console.log('PASS: exact video link; active ingest blocked; recovery on dedicated inactive HLS stream with no YouTube mutation.');
