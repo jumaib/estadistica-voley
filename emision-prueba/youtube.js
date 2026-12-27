@@ -6,9 +6,10 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  const target='@voleysonfe';
  const clientPattern=/^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
  const apiRoot='https://youtube.googleapis.com/youtube/v3/';
- let clientId='',gisReady=false,gisLoading=false,token='',expiry=0,scopes='',channelId='',events=[],prepared=null,busy=false,polling=false,pendingFinish=false,publishConfirmUntil=0,finishConfirmUntil=0;
+ let clientId='',gisReady=false,gisLoading=false,token='',expiry=0,scopes='',channelId='',events=[],prepared=null,busy=false,polling=false,pendingFinish=false,publishConfirmUntil=0,finishConfirmUntil=0,publishFailure='';
  const status=s=>$('ytStatus').textContent=s;
  const detail=s=>$('ytEventDetails').textContent=s;
+ const failure=s=>{publishFailure=s;$('ytPublishError').textContent=s;$('ytPublishError').hidden=!s;};
  const selected=()=>events.find(b=>b.id===$('ytEvent').value)||null;
  function validToken(){return token&&Date.now()<expiry-30000;}
  function isUpcoming(b){return b&&['created','ready'].includes(b.status?.lifeCycleStatus)&&!b.snippet?.actualStartTime;}
@@ -187,17 +188,17 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   $('ytHelp').textContent='Se ha conservado el mismo directo y su conexión. Cuando YouTube reciba vídeo, continúa la emisión. Si ya está en directo, no tendrás que volver a publicar.';
   controls();
  }
- async function createNow(title,privacy,kids){
+ async function createNow(title,privacy,kids,startTime){
   await checkedChannel();
   const created=await api('liveBroadcasts',{part:'id,snippet,status,contentDetails'},{method:'POST',body:JSON.stringify({
-    snippet:{title,scheduledStartTime:new Date(Date.now()+60000).toISOString()},
+    snippet:{title,scheduledStartTime:startTime||new Date(Date.now()+60000).toISOString(),categoryId:'17'},
     status:{privacyStatus:privacy,selfDeclaredMadeForKids:kids},
     contentDetails:{enableAutoStart:false,enableAutoStop:false,monitorStream:{enableMonitorStream:false},recordFromStart:true,enableDvr:true}
   })});
   if(!created.id)throw Error('No se pudo confirmar la creación. Pulsa Actualizar antes de intentarlo otra vez.');
   // Never send video or change visibility here; prepare only the ID just returned.
   const b=await getBroadcast(created.id);
-  if(!isUpcoming(b)||b.status?.privacyStatus!==privacy||b.snippet?.title!==title)throw Error('Nuevo directo creado, pero sus datos no se pudieron confirmar. Revisa la lista.');
+  if(!isUpcoming(b)||b.status?.privacyStatus!==privacy||b.snippet?.title!==title||(startTime&&Date.parse(b.snippet?.scheduledStartTime)!==Date.parse(startTime)))throw Error('Nuevo directo creado, pero sus datos no se pudieron confirmar. Revisa la lista.');
   await loadEvents();
   if(!events.some(x=>x.id===b.id)){events.push(b);$('ytEvent').append(new Option('PROGRAMADO · '+b.snippet.title,b.id))}
   $('ytEvent').value=b.id;
@@ -214,14 +215,15 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
    prepared.transitioning=['liveStarting','testStarting'].includes(b.status?.lifeCycleStatus);
    prepared.active=s?.status?.streamStatus==='active';
    if(isSending())prepared.everSent=true;
-   if(prepared.live)status(prepared.active?'EN DIRECTO · '+prepared.title+' · YouTube recibe vídeo.':'Directo abierto en YouTube · '+prepared.title+' · sin señal de vídeo.');
+   if(prepared.live){failure('');status(prepared.active?'EN DIRECTO · '+prepared.title+' · YouTube recibe vídeo.':'Directo abierto en YouTube · '+prepared.title+' · sin señal de vídeo.');}
    else if(b.status?.lifeCycleStatus==='complete'){status('Directo finalizado en YouTube.');await onStop();clearPrepared();return}
-   else if(prepared.transitioning)status('YouTube está iniciando el directo · '+prepared.title+' · mantén esta pantalla abierta.' );
-   else if(prepared.active&&publishConfirmUntil<=Date.now())status('YouTube está recibiendo el vídeo de '+prepared.title+'. '+(prepared.autoStart?'Esperando inicio automático.':'Puedes publicar desde aquí.'));
+   else if(prepared.transitioning&&!publishFailure)status('YouTube está iniciando el directo · '+prepared.title+' · mantén esta pantalla abierta.' );
+   else if(publishFailure&&publishConfirmUntil<=Date.now())status(publishFailure);
+    else if(prepared.active&&publishConfirmUntil<=Date.now()&&!busy)status('YouTube está recibiendo el vídeo de '+prepared.title+'. '+(prepared.autoStart?'Esperando inicio automático.':'Puedes publicar desde aquí.'));
    controls();
   }catch(e){status(apiError(e));controls()}finally{polling=false}
  }
- function clearPrepared(){prepared=null;pendingFinish=false;publishConfirmUntil=0;finishConfirmUntil=0;onClear();controls()}
+ function clearPrepared(){prepared=null;pendingFinish=false;publishConfirmUntil=0;finishConfirmUntil=0;failure('');onClear();controls()}
  const delay=ms=>new Promise(r=>setTimeout(r,ms));
  async function publish(){
   if(!prepared||!prepared.active||!isSending())throw Error('YouTube todavía no recibe la señal.');
@@ -235,7 +237,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   if(!['ready','testing'].includes(b.status?.lifeCycleStatus))throw Error('YouTube aún no está listo. Comprueba la vista previa y vuelve a pulsar publicar.');
   await api('liveBroadcasts/transition',{id,broadcastStatus:'live',part:'id,status'},{method:'POST'});
   for(let i=0;i<15;i++){await delay(1500);b=await getBroadcast(id);if(b.status?.lifeCycleStatus==='live'){prepared.live=true;status('EN DIRECTO · '+prepared.title);return}}
-  status('Publicación solicitada. YouTube todavía no confirma el estado en directo.');
+  failure('YouTube aún no confirma el directo. Si es tipo Móvil, crea uno nuevo de Software de streaming.');status(publishFailure);
  }
  async function restore(){
   if(!prepared||prepared.everSent||isSending())throw Error('No se puede restaurar una conexión que ha enviado vídeo.');
@@ -292,22 +294,23 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  $('ytCreate').onclick=()=>{
   const title=$('ytNewTitle').value.trim(),privacy=$('ytNewPrivacy').value,kids=$('ytNewKids').value;
   if(!title||title.length>100||!['private','unlisted','public'].includes(privacy)||!['yes','no'].includes(kids)||prepared||busy||isSending())return;
+  const rawDate=$('ytNewDate').value;const d=rawDate?new Date(rawDate):null;if(d&&(!Number.isFinite(+d)||+d<Date.now()+60000)){status('Elige una fecha futura (al menos un minuto).');return;}const startTime=d?d.toISOString():null;
   const label={private:'PRIVADO',unlisted:'OCULTO',public:'PÚBLICO'}[privacy];
-  if(!window.confirm('¿Crear un nuevo directo en @voleysonfe llamado «'+title+'» ('+label+')? '+(privacy==='public'?'La página del evento puede aparecer en el canal. ':'')+'No se enviará vídeo ni se iniciará ahora.'))return;
-  const run=()=>createNow(title,privacy,kids==='yes');
+  if(!window.confirm('¿Crear un nuevo directo en @voleysonfe llamado «'+title+'» ('+label+')'+(d?' para el '+d.toLocaleString('es-ES'):' ahora')+'? '+(privacy==='public'?'La página del evento puede aparecer en el canal. ':'')+'No se enviará vídeo ni se iniciará ahora.'))return;
+  const run=()=>createNow(title,privacy,kids==='yes',startTime);
   if(!scopes.includes(scopeWrite)&&!scopes.split(' ').includes('https://www.googleapis.com/auth/youtube'))requestGrant(scopeWrite,run);
   else{busyUI(true);run().catch(e=>status(apiError(e)+' · Pulsa Actualizar antes de reintentar.')).finally(()=>busyUI(false))}
  };
 
- $('ytPrepare').onclick=()=>{const b=selected();if(!isUpcoming(b)||prepared)return;const warning='Preparar únicamente '+b.snippet.title+' para la emisión desde el navegador. Si necesita una conexión HLS nueva, se cambiará la entrada de ese directo, no su enlace ni su visibilidad. No se publicará vídeo ahora. ¿Continuar?';if(!window.confirm(warning))return;
+ $('ytPrepare').onclick=()=>{const b=selected();if(!isUpcoming(b)||prepared)return;const warning='Preparar únicamente '+b.snippet.title+' para la emisión desde el navegador. Si se programó en YouTube como «Móvil», no es compatible: crea un directo nuevo de tipo Software de streaming. Si es compatible y necesita una conexión HLS nueva, se cambiará la entrada de ese directo, no su enlace ni su visibilidad. No se publicará vídeo ahora. ¿Continuar?';if(!window.confirm(warning))return;
   if(!scopes.includes(scopeWrite)&&!scopes.split(' ').includes('https://www.googleapis.com/auth/youtube'))requestGrant(scopeWrite,()=>prepare(b.id));
   else{busyUI(true);prepare(b.id).catch(e=>status(apiError(e))).finally(()=>busyUI(false))}
  };
  $('ytRestore').onclick=async()=>{if(!window.confirm(prepared?.changed?'¿Restaurar la conexión anterior de este directo?':'¿Liberar la selección del directo?'))return;busyUI(true);try{await restore()}catch(e){status(apiError(e))}finally{busyUI(false)}};
  $('ytPublish').onclick=async()=>{
   if(!prepared||!prepared.active||!isSending()||prepared.live||prepared.transitioning||busy)return;
-  if(publishConfirmUntil<=Date.now()){publishConfirmUntil=Date.now()+15000;status('Pulsa Confirmar publicación para iniciar «'+prepared.title+'» ('+prepared.privacy+').');controls();return}
-  publishConfirmUntil=0;busyUI(true);try{await publish()}catch(e){status(apiError(e))}finally{busyUI(false)}
+  if(publishConfirmUntil<=Date.now()){failure('');publishConfirmUntil=Date.now()+15000;status('Pulsa Confirmar publicación para iniciar «'+prepared.title+'» ('+prepared.privacy+').');controls();return}
+  publishConfirmUntil=0;busyUI(true);try{await publish()}catch(e){failure('No se ha publicado · '+apiError(e)+' · Si es tipo Móvil, usa uno de Software de streaming.');status(publishFailure)}finally{busyUI(false)}
  };
 
  $('ytFinish').onclick=async()=>{
@@ -327,6 +330,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  setInterval(()=>{controls();refreshPrepared()},5000);controls();
  return {controls,async verifyPreparedForSend(){if(!prepared)throw Error('Selecciona primero el directo de YouTube.');const [b,t]=await Promise.all([getBroadcast(prepared.id),getStream(prepared.streamId)]);if(!(isUpcoming(b)||(prepared.resuming&&canRecover(b)))||b.contentDetails?.boundStreamId!==prepared.streamId||!t||!['inactive','ready','created'].includes(t.status?.streamStatus))throw Error('El directo ha cambiado o ya está recibiendo vídeo. No se empezará otro envío.');},markSending(){if(prepared)prepared.everSent=true;controls()},isPrepared(){return !!prepared},onStop(){controls();refreshPrepared()}};
 }
+
 
 
 
