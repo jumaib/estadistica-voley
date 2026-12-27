@@ -7,8 +7,8 @@ const ids={};const $=id=>ids[id]??=new Elem();
 globalThis.Option=class{constructor(text,value){this.text=text;this.value=value}};
 globalThis.document={getElementById:$,createElement:()=>new Elem(),head:{append(s){s.onload()}}};
 globalThis.localStorage={getItem:()=>null,setItem(){}};
-globalThis.setInterval=()=>{};
-let confirm=true,requests=[],prepared=null;
+let tick;globalThis.setInterval=cb=>{tick=cb};
+let confirm=true,requests=[],prepared=null,sending=false,stopCalls=0;
 globalThis.window={confirm:()=>confirm,google:{accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){o.callback({access_token:'mock',expires_in:3600,scope:o.scope})}}}}}}};
 const event=(id,title,privacy='private',bound=null)=>({id,snippet:{title,channelId:'club',scheduledStartTime:new Date(Date.now()+60000).toISOString()},status:{lifeCycleStatus:bound?'ready':'created',privacyStatus:privacy},contentDetails:{boundStreamId:bound,enableAutoStart:false,monitorStream:{enableMonitorStream:false}}});
 let scheduled=[event('old','Partido existente','public')],stream;
@@ -23,12 +23,13 @@ globalThis.fetch=async (url,opts)=>{
  else if(resource==='liveStreams'&&method==='POST'){stream={id:'streamnew',snippet:{channelId:'club'},cdn:{ingestionType:'hls',ingestionInfo:{ingestionAddress:'https://a.upload.youtube.com/http_upload_hls?cid=mock-key-12345678'}},status:{streamStatus:'ready'},contentDetails:{isReusable:false}};data=stream}
  else if(resource==='liveBroadcasts/bind'){let b=scheduled.find(x=>x.id===q.get('id'));b.contentDetails.boundStreamId=q.get('streamId');b.status.lifeCycleStatus='ready';data=b}
  else if(resource==='liveStreams')data={items:stream?[stream]:[]};
+ else if(resource==='liveBroadcasts/transition'){let b=scheduled.find(x=>x.id===q.get('id'));b.status.lifeCycleStatus=q.get('broadcastStatus');data=b;}
  else throw Error('Unexpected mocked call: '+resource);
  return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
 };
 const sleep=()=>new Promise(r=>setTimeout(r,25));
 $('ytNewTitle').value='Prueba marcador';$('ytNewPrivacy').value='private';$('ytNewKids').value='';
-setupYouTube({onPrepared(v){prepared=v},onClear(){prepared=null},onStop(){},isSending:()=>false,localReady:()=>true});
+const control=setupYouTube({onPrepared(v){prepared=v},onClear(){prepared=null},onStop(){stopCalls++;sending=false},isSending:()=>sending,localReady:()=>true});
 assert.equal($('ytCreate').disabled,true);
 $('ytConnect').onclick();await sleep();
 assert.match($('ytStatus').textContent,/conectado/);
@@ -44,3 +45,13 @@ assert.equal(writes[2].params.id,'new');assert.equal(scheduled.find(b=>b.id==='o
 assert.equal(prepared.title,'Prueba marcador');assert.equal(prepared.privacy,'private');assert.equal($('ytCreate').disabled,true);
 assert.equal($('ytEvent').value,'new');assert.equal($('ytPublish').disabled,true);
 console.log('PASS: connect read-only; explicit audience, cancel no write; new private event bound exclusively; no publish; existing unchanged.');
+
+
+// An already-started event must keep sending after the control token expires.
+sending=true;control.markSending();scheduled.find(b=>b.id==='new').status.lifeCycleStatus='live';stream.status.streamStatus='active';tick();await sleep();
+const originalNow=Date.now;Date.now=()=>originalNow()+61*60*1000;tick();await sleep();
+assert.equal(sending,true);assert.equal(stopCalls,0);assert.match($('ytAuthStatus').textContent,/vídeo continúa/);assert.equal($('ytConnect').disabled,true);assert.equal($('ytFinish').disabled,false);
+await $('ytFinish').onclick();assert.equal(sending,false);assert.equal(stopCalls,1);assert.equal($('ytConnect').textContent,'Reconectar y finalizar');assert.equal($('ytConnect').disabled,false);
+$('ytConnect').onclick();await sleep();await sleep();assert.equal(scheduled.find(b=>b.id==='new').status.lifeCycleStatus,'complete');assert.equal(scheduled.find(b=>b.id==='old').status.lifeCycleStatus,'created');assert.equal(prepared,null);
+assert.equal(requests.filter(r=>r.resource==='liveBroadcasts/transition').length,1);Date.now=originalNow;
+console.log('PASS: expiration never interrupts video; explicit finish stops local; reauthorization finishes exact selected event without recreating.');
