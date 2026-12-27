@@ -1,0 +1,15 @@
+{
+  "dependencies": {
+    "mediabunny": "1.66.8",
+    "@mediabunny/aac-encoder": "1.66.8"
+  },
+  "name": "son-ferrer-emision-prueba",
+  "private": true,
+  "scripts": {
+    "build": "esbuild app.js --bundle --format=esm --minify --outfile=emision.js && node build-worker.cjs",
+    "test": "node backend-test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
