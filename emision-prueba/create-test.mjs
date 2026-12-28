@@ -37,7 +37,7 @@ $('ytConnect').onclick();await sleep();
 assert.match($('ytStatus').textContent,/conectado/);assert.ok(!$('ytEvent').children.some(o=>o.value==='old'));assert.ok($('ytEvent').children.some(o=>o.value==='compatible'));
 assert.equal(requests.filter(r=>r.method==='POST').length,0);
 assert.equal($('ytCreate').disabled,true);
-$('ytNewKids').value='no';$('ytNewDate').value=new Date(Date.now()+2*3600000).toISOString().slice(0,16);$('ytNewKids').onchange();assert.equal($('ytCreate').disabled,false);
+$('ytNewKids').value='no';$('ytSchedule').checked=true;$('ytSchedule').onchange();assert.equal($('ytDateBox').hidden,false);assert.equal($('ytCreate').disabled,true);$('ytNewDate').value=new Date(Date.now()+2*3600000).toISOString().slice(0,16);$('ytNewKids').onchange();assert.equal($('ytCreate').disabled,false);
 confirm=false;$('ytCreate').onclick();await sleep();assert.equal(requests.filter(r=>r.method==='POST').length,0);
 confirm=true;$('ytCreate').onclick();await sleep();await sleep();
 const writes=requests.filter(r=>r.method==='POST');
@@ -64,7 +64,7 @@ console.log('PASS: expiration never interrupts video; explicit finish stops loca
 
 
 // Prepare a scheduled broadcast created by this application; never create a duplicate or bind an incompatible event.
-const beforeScheduled=requests.filter(r=>r.method==='POST'&&r.resource==='liveBroadcasts').length;$('ytEvent').value='compatible';$('ytEvent').onchange();assert.equal($('ytUseCompatible').disabled,false);$('ytUseCompatible').onclick();await sleep();await sleep();assert.equal(prepared.title,'Partido creado aquí');assert.equal(requests.filter(r=>r.method==='POST'&&r.resource==='liveBroadcasts').length,beforeScheduled);assert.equal(scheduled.find(b=>b.id==='old').contentDetails.boundStreamId,null);await $('ytRestore').onclick();assert.equal(prepared,null);console.log('PASS: compatible scheduled event loads; mobile/foreign fixture hidden and unchanged.');
+const beforeScheduled=requests.filter(r=>r.method==='POST'&&r.resource==='liveBroadcasts').length;$('ytEvent').value='compatible';$('ytEvent').onchange();assert.equal($('ytUseCompatible').disabled,false);$('ytUseCompatible').onclick();await sleep();await sleep();assert.equal(prepared.title,'Partido creado aquí');assert.equal(requests.filter(r=>r.method==='POST'&&r.resource==='liveBroadcasts').length,beforeScheduled);assert.equal(scheduled.find(b=>b.id==='old').contentDetails.boundStreamId,null);const keptBinding=scheduled.find(b=>b.id==='compatible').contentDetails.boundStreamId;await $('ytRestore').onclick();assert.equal(prepared,null);assert.equal(scheduled.find(b=>b.id==='compatible').contentDetails.boundStreamId,keptBinding);console.log('PASS: compatible scheduled event loads; mobile/foreign fixture hidden and unchanged.');
 // Recover existing dedicated HLS broadcast without modifying any YouTube resource.
 const recoverId='abcdefghijk';const old=event(recoverId,'Prueba anterior','private','streamnew');old.status.lifeCycleStatus='live';scheduled.push(old);
 stream.snippet.title='Son Ferrer · Emisión web · Prueba anterior';
