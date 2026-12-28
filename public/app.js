@@ -31,7 +31,9 @@ function save(){Object.assign(current,normalizeMatches([current])[0]);const prot
 function spanishDate(value){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value||'');return m?m[3]+'/'+m[2]+'/'+m[1]:value||''}
 function parseSpanishDate(value){if(!value.trim())return '';const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());if(!m||+m[3]<1000)return null;const d=new Date(Date.UTC(+m[3],+m[2]-1,+m[1]));if(d.getUTCFullYear()!==+m[3]||d.getUTCMonth()!==+m[2]-1||d.getUTCDate()!==+m[1])return null;return m[3]+'-'+m[2]+'-'+m[1]}
 function searchText(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim()}
-function filteredMatches(query,date){const words=searchText(query).split(/\s+/).filter(Boolean);return db.filter(m=>(!date||m.date===date)&&words.every(w=>searchText((m.rival||'Nuevo partido')+' '+spanishDate(m.date)+' '+m.date).includes(w)))}
+function matchListTime(m){const t=/\bHora:\s*(\d{1,2}):(\d{2})\b/i.exec(m.notes||'');if(t&&+t[1]<24&&+t[2]<60)return +t[1]*60+ +t[2];return -1;}
+function recentMatchesFirst(items){return [...items].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||matchListTime(b)-matchListTime(a));}
+function filteredMatches(query,date){const words=searchText(query).split(/\s+/).filter(Boolean);return recentMatchesFirst(db.filter(m=>(!date||m.date===date)&&words.every(w=>searchText((m.rival||'Nuevo partido')+' '+spanishDate(m.date)+' '+m.date).includes(w))))}
 function list(){
  const dateInput=$('filterDate').value||'',date=parseSpanishDate(dateInput),invalid=date===null;
  $('filterDate').setAttribute('aria-invalid',String(invalid));
