@@ -9,12 +9,14 @@ let youtube=null,preparedKey='';
 let manualMatch=false,preparedAutoStart=false,suggestedTitle='Prueba marcador';
 let matches=[],demo={category:'',rival:'EQUIPO RIVAL',home:18,away:14,setsHome:1,setsAway:0,set:2,status:'En juego'},score=demo,stream=null,frame=0,active=null,lastSync=0,hasTest=false;
 const status=s=>$('status').textContent=s;
-const ownName=m=>{const category=String(m?.category||'').trim();return category?(/son\s*ferrer/i.test(category)?category:'Son Ferrer · '+category):'Son Ferrer';};
+const officialClubNames={'cadete azul':'LORACAR CV SON FERRER','cadete a':'LORACAR CV SON FERRER','infantil azul':'LORACAR CV SON FERRER','infantil a':'LORACAR CV SON FERRER'};
+const ownName=m=>{const category=String(m?.category||'').trim(),key=category.toLocaleLowerCase('es-ES').replace(/\s+/g,' ');return officialClubNames[key]||(category?(/son\s*ferrer/i.test(category)?category.toLocaleUpperCase('es-ES'):'CV SON FERRER · '+category.toLocaleUpperCase('es-ES')):'CV SON FERRER');};
+const titleFor=m=>((m?.category?String(m.category).toLocaleUpperCase('es-ES')+': ':'')+ownName(m)+' vs '+rivalName(m).toLocaleUpperCase('es-ES')).slice(0,100);
 const rivalName=m=>String(m?.rival||'Equipo rival').trim()||'Equipo rival';
-const matchLabel=m=>m.date+' · '+ownName(m)+' vs '+rivalName(m);
+const matchLabel=m=>m.date+' · '+m.category+' · '+ownName(m)+' vs '+rivalName(m);
 const currentDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function chooseMatch(items,old,manual,encoding,today){const keep=items.some(m=>m.id===old)?old:'demo';if(manual||encoding)return keep;const candidates=items.filter(m=>m.date===today&&['En juego','En preparación'].includes(m.status));if(candidates.length===1)return candidates[0].id;return keep;}
-const setStats=()=>{const id=$('match').value;score=id==='demo'?demo:matches.find(m=>m.id===id)||null;$('demoButtons').hidden=score!==demo;for(const el of $('demoButtons').children)el.hidden=score!==demo;$('autoMatch').hidden=!manualMatch;const field=$('ytNewTitle');if(field.value===suggestedTitle){suggestedTitle=score&&score!==demo?(ownName(score)+' vs '+rivalName(score)).slice(0,100):'Prueba marcador';field.value=suggestedTitle;}refreshButtons();};
+const setStats=()=>{const id=$('match').value;score=id==='demo'?demo:matches.find(m=>m.id===id)||null;$('demoButtons').hidden=score!==demo;for(const el of $('demoButtons').children)el.hidden=score!==demo;$('autoMatch').hidden=!manualMatch;const field=$('ytNewTitle');if(field.value===suggestedTitle){suggestedTitle=score&&score!==demo?titleFor(score):'Prueba marcador';field.value=suggestedTitle;}refreshButtons();};
 $('match').onchange=()=>{manualMatch=true;setStats();};$('autoMatch').onclick=()=>{if(active)return;manualMatch=false;$('match').value=chooseMatch(matches,'demo',false,false,currentDate());setStats();};$('home').onclick=()=>{demo.home++;setStats()};$('away').onclick=()=>{demo.away++;setStats()};
 async function sync(){
  if(!token){$('sync').textContent='Sin enlace privado: solo demostración.';return}
