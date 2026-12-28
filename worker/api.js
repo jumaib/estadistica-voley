@@ -3,6 +3,10 @@
 const MAX_BYTES=1500000;
 function json(value,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}
 async function boundedJSON(request){const reader=request.body?.getReader();if(!reader)throw Error('empty');let size=0;const parts=[];for(;;){const{done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BYTES){await reader.cancel();throw Error('large')}parts.push(value)}const body=new Uint8Array(size);let offset=0;for(const part of parts){body.set(part,offset);offset+=part.byteLength}return JSON.parse(new TextDecoder().decode(body))}
+// Final reports remain immutable unless the authenticated client explicitly
+// confirms the specific match ID. Compare normalized records ignoring view-only activeSet.
+function stableFinishedValue(v){if(Array.isArray(v))return v.map(stableFinishedValue);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stableFinishedValue(v[k])]));return v;}
+function finishedFingerprint(m){if(!m)return '';const normalized=normalizeMatches([m])[0],{activeSet,...data}=normalized;return JSON.stringify(stableFinishedValue(data));}
 async function stateAPI(request,env){
  const user=request.headers.get('oai-authenticated-user-id');if(!user)return json({error:'Inicia sesión para acceder a tus estadísticas'},401);
  if(!env.DB)return json({error:'La base de datos no está disponible'},503);
@@ -15,6 +19,11 @@ async function stateAPI(request,env){
  if(origin!==new URL(request.url).origin||request.headers.get('X-SonFerrer-Request')!=='1'||!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Solicitud no permitida'},403);
  let input;try{input=await boundedJSON(request)}catch(e){return json({error:e.message==='large'?'Demasiados datos. Descarga una copia y divide los partidos.':'Contenido no válido'},e.message==='large'?413:400)}
  if(!Number.isSafeInteger(input?.revision)||input.revision<0||!validSnapshot(input.data))return json({error:'Estadísticas no válidas'},400);
+ const approved=input.finishedEdits===undefined?[]:input.finishedEdits;
+ if(!Array.isArray(approved)||approved.length>1000||approved.some(id=>typeof id!=='string'||id.length>100))return json({error:'Autorización de edición no válida'},400);
+ const previous=await env.DB.prepare('SELECT revision, payload FROM club_state WHERE owner_id = ?1').bind(user).first();
+ if(previous&&previous.revision!==input.revision)return json({error:'Hay una versión más reciente en otro dispositivo'},409);
+ if(previous){const old=JSON.parse(previous.payload);const incoming=new Map(input.data.matches.map(m=>[m.id,m]));const blocked=old.matches.filter(m=>m.status==='Finalizado'&&!approved.includes(m.id)&&finishedFingerprint(m)!==finishedFingerprint(incoming.get(m.id)));if(blocked.length)return json({error:'Hay informes finalizados protegidos. Autoriza la edición antes de modificarlos o conserva tu copia local.',lockedIds:blocked.map(m=>m.id)},423);}
  const payload=JSON.stringify(input.data);
  // A single conditional statement makes retries and concurrent devices safe.
  const row=await env.DB.prepare('INSERT INTO club_state (owner_id, revision, payload) SELECT ?1, 1, ?2 WHERE ?3 = 0 OR EXISTS (SELECT 1 FROM club_state WHERE owner_id = ?1) ON CONFLICT(owner_id) DO UPDATE SET payload = excluded.payload, revision = club_state.revision + 1 WHERE club_state.revision = ?3 RETURNING revision').bind(user,payload,input.revision).first();
