@@ -34,7 +34,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   $('ytWatch').disabled=!watchURL(b)||isSending();
   $('ytCopy').disabled=!watchURL(b);
   $('ytRecover').hidden=!canRecover(b)||!!prepared;
-  $('ytRecover').disabled=!connected||busy||isSending()||!!prepared||!canRecover(b);
+  $('ytRecover').disabled=!connected||busy||isSending()||!!prepared||!canRecover(b);$('ytRecoverTop').hidden=$('ytRecover').hidden;$('ytRecoverTop').disabled=$('ytRecover').disabled;
 
   $('ytRetry').hidden=!pendingNew||!!prepared;$('ytRetry').disabled=!connected||busy||isSending()||!pendingNew||!!prepared;
   const later=!!$('ytSchedule').checked;$('ytDateBox').hidden=!later;$('ytNewDate').required=later;$('ytCreate').textContent=later?'Programar directo':'Preparar directo';$('ytCreate').disabled=!connected||busy||isSending()||!!prepared||!!pendingNew||!$('ytNewTitle').value.trim()||!['yes','no'].includes($('ytNewKids').value)||(later&&!$('ytNewDate').value);
@@ -79,7 +79,8 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   const recoverable=(await Promise.all(activeEvents.filter(canRecover).map(async b=>{try{const input=await getStream(b.contentDetails?.boundStreamId);return input?.cdn?.ingestionType==='hls'&&input?.contentDetails?.isReusable===false&&String(input?.snippet?.title||'').startsWith('Son Ferrer · Emisión web · ')?b:null;}catch{return null}}))).filter(Boolean);
   events=[...new Map([...upcoming.filter(compatibleUpcoming),...recoverable].map(b=>[b.id,b])).values()].sort((a,b)=>String(a.snippet?.scheduledStartTime||'').localeCompare(String(b.snippet?.scheduledStartTime||'')));
   $('ytEvent').replaceChildren(new Option(events.length?'Selecciona un directo compatible':'No hay directos compatibles',''),...events.map(b=>new Option((compatibleUpcoming(b)?'PROGRAMADO AQUÍ · ':'ACTIVO · ')+(b.snippet?.title||b.id),b.id)));
-  if(events.some(b=>b.id===old))$('ytEvent').value=old;
+  if(events.some(b=>b.id===old))$('ytEvent').value=old;else if(recoverable.length===1)$('ytEvent').value=recoverable[0].id;
+  if(canRecover(selected()))$('ytExistingPanel').open=true;
   status('Canal @voleysonfe conectado.');showDetail();
  }
  async function connectAccount(){
@@ -130,6 +131,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   }
   const key=hlsKey(stream);if(!key)throw Error('No se ha podido obtener la clave HLS.');
   prepared={id,streamId:stream.id,oldId,changed,title:b.snippet.title,privacy:b.status.privacyStatus,autoStart:!!b.contentDetails?.enableAutoStart,monitor:!!b.contentDetails?.monitorStream?.enableMonitorStream,active:false,live:false,everSent:false};
+  rememberEvent(id);
   onPrepared({key,title:prepared.title,privacy:prepared.privacy,autoStart:prepared.autoStart});
   status('Directo preparado: '+prepared.title+'. Comprueba la cámara y confirma antes de enviar.');
   $('ytHelp').textContent=prepared.autoStart?'Atención: este directo tiene inicio automático. Al confirmar el envío puede empezar a emitirse sin otro paso.':'Envía primero la señal y, cuando YouTube confirme que la recibe, podrás publicar el directo.';
@@ -183,12 +185,12 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   if(!canRecover(b))throw Error('El directo no está activo. Actualiza la lista.');
   const stream=await getStream(b.contentDetails?.boundStreamId);
   if(!stream||stream.contentDetails?.isReusable!==false||!String(stream.snippet?.title||'').startsWith('Son Ferrer · Emisión web · ')||!hlsKey(stream))throw Error('Este directo no usa la conexión exclusiva de esta aplicación. No se modificará.');
-  if(!['inactive','ready','created'].includes(stream.status?.streamStatus))throw Error('Ese directo aún recibe señal o su conexión no está disponible. Espera unos segundos y vuelve a comprobar; no interrumpas otra emisión.');
+  if(!['inactive','ready','created','active'].includes(stream.status?.streamStatus))throw Error('La conexión de ese directo no está disponible. No se modificará.');
   const fresh=await getBroadcast(id);if(!canRecover(fresh)||fresh.contentDetails?.boundStreamId!==stream.id)throw Error('El directo ha cambiado. No se recuperará automáticamente.');
   prepared={id,streamId:stream.id,oldId:stream.id,changed:false,resuming:true,title:b.snippet.title,privacy:b.status.privacyStatus,autoStart:false,monitor:!!b.contentDetails?.monitorStream?.enableMonitorStream,active:false,live:b.status.lifeCycleStatus==='live',everSent:true};
   rememberEvent(id);
   onPrepared({key:hlsKey(stream),title:prepared.title,privacy:prepared.privacy,autoStart:false});
-  status('Directo recuperado: '+prepared.title+'. Envía la señal para continuar el mismo vídeo.');
+  status('Directo recuperado: '+prepared.title+'. Envía la señal para continuar el mismo vídeo. Si YouTube aún detecta la señal anterior, esperaremos a que se libere.');
   $('ytHelp').textContent='Se ha conservado el mismo directo y su conexión. Cuando YouTube reciba vídeo, continúa la emisión. Si ya está en directo, no tendrás que volver a publicar.';
   controls();
  }
@@ -228,7 +230,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
    controls();
   }catch(e){status(apiError(e));controls()}finally{polling=false}
  }
- function clearPrepared(){prepared=null;pendingNew=null;$('ytNewPanel').open=true;$('ytNewDate').value='';$('ytNow').checked=true;$('ytSchedule').checked=false;pendingFinish=false;publishConfirmUntil=0;finishConfirmUntil=0;failure('');onClear();controls()}
+ function clearPrepared(){rememberEvent('');prepared=null;pendingNew=null;$('ytNewPanel').open=true;$('ytNewDate').value='';$('ytNow').checked=true;$('ytSchedule').checked=false;pendingFinish=false;publishConfirmUntil=0;finishConfirmUntil=0;failure('');onClear();controls()}
  const delay=ms=>new Promise(r=>setTimeout(r,ms));
  async function publish(){
   if(!prepared||!prepared.active||!isSending())throw Error('YouTube todavía no recibe la señal.');
@@ -293,6 +295,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   else{busyUI(true);recover(b.id).catch(e=>status(apiError(e))).finally(()=>busyUI(false))}
  };
 
+ $('ytRecoverTop').onclick=()=>$('ytRecover').click();
  $('ytNewTitle').oninput=controls;
  $('ytNewKids').onchange=controls;$('ytNow').onchange=controls;$('ytSchedule').onchange=controls;$('ytNewDate').oninput=controls;$('ytNewDate').onchange=controls;
  $('ytCreate').onclick=()=>{
@@ -329,8 +332,22 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   }finally{busyUI(false)}
  };
 
- setInterval(()=>{controls();refreshPrepared()},5000);controls();
- return {controls,async verifyPreparedForSend(){if(!prepared)throw Error('Selecciona primero el directo de YouTube.');const [b,t]=await Promise.all([getBroadcast(prepared.id),getStream(prepared.streamId)]);if(!(isUpcoming(b)||(prepared.resuming&&canRecover(b)))||b.contentDetails?.boundStreamId!==prepared.streamId||!t||!['inactive','ready','created'].includes(t.status?.streamStatus))throw Error('El directo ha cambiado o ya está recibiendo vídeo. No se empezará otro envío.');},markSending(){if(prepared)prepared.everSent=true;controls()},isPrepared(){return !!prepared},onStop(){controls();refreshPrepared()}};
+ setInterval(()=>{controls();refreshPrepared()},8000);controls();
+ return {controls,async verifyPreparedForSend({resume=false,signal}={}){
+  if(!prepared)throw Error('Selecciona primero el directo de YouTube.');
+  const p=prepared;const restarting=!!(resume||p.resuming||p.everSent);const deadline=Date.now()+(restarting?45000:0);
+  do{
+   if(signal?.aborted||prepared!==p)throw Error('Reanudación cancelada.');
+   if(!validToken())throw Error('Sesión de YouTube caducada. Reconecta el canal y pulsa Reanudar.');
+   const [b,t]=await Promise.all([getBroadcast(p.id),getStream(p.streamId)]);
+   if(signal?.aborted||prepared!==p)throw Error('Reanudación cancelada.');
+   if(!(isUpcoming(b)||(restarting&&canRecover(b)))||b.contentDetails?.boundStreamId!==p.streamId||!t||t.contentDetails?.isReusable!==false||!String(t.snippet?.title||'').startsWith('Son Ferrer · Emisión web · ')||!hlsKey(t))throw Error('El directo cambió, terminó o no usa la entrada exclusiva. No se enviará vídeo.');
+   if(['inactive','ready','created'].includes(t.status?.streamStatus)){p.live=b.status?.lifeCycleStatus==='live';p.resuming=restarting;p.active=false;return hlsKey(t);}
+   if(!restarting||t.status?.streamStatus!=='active'||Date.now()>=deadline)throw Error('YouTube aún recibe señal. No se interrumpirá otra emisión; espera y pulsa Reanudar.');
+   status('Esperando que YouTube libere la señal anterior del mismo directo…');await delay(2500);
+  }while(Date.now()<=deadline);
+  throw Error('YouTube aún recibe señal. Espera y pulsa Reanudar.');
+ },markSending(){if(prepared)prepared.everSent=true;controls()},isPrepared(){return !!prepared},canResume(){return !!prepared&&!pendingFinish&&validToken()&&!!channelId},eventId(){return prepared?.id||''},onStop(){controls();refreshPrepared()}};
 }
 
 
