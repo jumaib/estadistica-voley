@@ -11,7 +11,7 @@ let tick;globalThis.setInterval=cb=>{tick=cb};
 let confirm=true,requests=[],prepared=null,sending=false,stopCalls=0;
 globalThis.window={confirm:()=>confirm,google:{accounts:{oauth2:{initTokenClient(o){return{requestAccessToken(){o.callback({access_token:'mock',expires_in:3600,scope:o.scope})}}}}}}};
 const event=(id,title,privacy='private',bound=null)=>({id,snippet:{title,channelId:'club',scheduledStartTime:new Date(Date.now()+60000).toISOString()},status:{lifeCycleStatus:bound?'ready':'created',privacyStatus:privacy},contentDetails:{boundStreamId:bound,enableAutoStart:false,monitorStream:{enableMonitorStream:false}}});
-let scheduled=[event('old','Partido existente','public')],stream,failPublish=false;
+const ownScheduled=event('compatible','Partido creado aquí','public');ownScheduled.snippet.description='Emisión con marcador del CV Son Ferrer · Creada desde Estadísticas Son Ferrer.';let scheduled=[event('old','Partido existente','public'),ownScheduled],stream,failPublish=false;
 globalThis.fetch=async (url,opts)=>{
  const u=new URL(url), resource=u.pathname.split('/youtube/v3/')[1],q=u.searchParams,method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
  requests.push({resource,method,body,params:Object.fromEntries(q)});
@@ -19,7 +19,7 @@ globalThis.fetch=async (url,opts)=>{
  if(resource==='channels') data={items:[{id:'club',snippet:{title:'voleysonfe'}}]};
  else if(resource==='liveBroadcasts'&&method==='DELETE'){scheduled=scheduled.filter(b=>b.id!==q.get('id'));data={}}
  else if(resource==='videos')data={items:[]};
- else if(resource==='liveBroadcasts'&&method==='POST'){let b=event('new',body.snippet.title,body.status.privacyStatus);b.snippet.scheduledStartTime=body.snippet.scheduledStartTime;scheduled.push(b);data=b}
+ else if(resource==='liveBroadcasts'&&method==='POST'){let b=event('new',body.snippet.title,body.status.privacyStatus);b.snippet.scheduledStartTime=body.snippet.scheduledStartTime;b.snippet.description=body.snippet.description;scheduled.push(b);data=b}
  else if(resource==='liveBroadcasts'&&q.has('id'))data={items:scheduled.filter(b=>b.id===q.get('id'))};
  else if(resource==='liveBroadcasts')data={items:q.get('broadcastStatus')==='upcoming'?scheduled.filter(b=>['created','ready'].includes(b.status.lifeCycleStatus)):q.get('broadcastStatus')==='completed'?scheduled.filter(b=>b.status.lifeCycleStatus==='complete'):scheduled.filter(b=>['live','testing'].includes(b.status.lifeCycleStatus))};
  else if(resource==='liveStreams'&&method==='POST'){stream={id:'streamnew',snippet:{channelId:'club'},cdn:{ingestionType:'hls',ingestionInfo:{ingestionAddress:'https://a.upload.youtube.com/http_upload_hls?cid=mock-key-12345678'}},status:{streamStatus:'ready'},contentDetails:{isReusable:false}};data=stream}
@@ -34,7 +34,7 @@ $('ytNewTitle').value='Prueba marcador';$('ytNewPrivacy').value='private';$('ytN
 const control=setupYouTube({onPrepared(v){prepared=v},onClear(){prepared=null},onStop(){stopCalls++;sending=false},isSending:()=>sending,localReady:()=>true});
 assert.equal($('ytCreate').disabled,true);
 $('ytConnect').onclick();await sleep();
-assert.match($('ytStatus').textContent,/conectado/);
+assert.match($('ytStatus').textContent,/conectado/);assert.ok(!$('ytEvent').children.some(o=>o.value==='old'));assert.ok($('ytEvent').children.some(o=>o.value==='compatible'));
 assert.equal(requests.filter(r=>r.method==='POST').length,0);
 assert.equal($('ytCreate').disabled,true);
 $('ytNewKids').value='no';$('ytNewDate').value=new Date(Date.now()+2*3600000).toISOString().slice(0,16);$('ytNewKids').onchange();assert.equal($('ytCreate').disabled,false);
@@ -42,7 +42,7 @@ confirm=false;$('ytCreate').onclick();await sleep();assert.equal(requests.filter
 confirm=true;$('ytCreate').onclick();await sleep();await sleep();
 const writes=requests.filter(r=>r.method==='POST');
 assert.deepEqual(writes.map(r=>r.resource),['liveBroadcasts','liveStreams','liveBroadcasts/bind']);
-assert.equal(writes[0].body.snippet.scheduledStartTime,new Date($('ytNewDate').value).toISOString());assert.equal(writes[0].body.snippet.categoryId,'17');assert.equal(writes[0].body.status.privacyStatus,'private');assert.equal(writes[0].body.status.selfDeclaredMadeForKids,false);assert.equal(writes[0].body.contentDetails.enableAutoStart,false);
+assert.equal(writes[0].body.snippet.scheduledStartTime,new Date($('ytNewDate').value).toISOString());assert.equal(writes[0].body.snippet.categoryId,'17');assert.equal(writes[0].body.snippet.description,ownScheduled.snippet.description);assert.equal(writes[0].body.status.privacyStatus,'private');assert.equal(writes[0].body.status.selfDeclaredMadeForKids,false);assert.equal(writes[0].body.contentDetails.enableAutoStart,false);
 assert.equal(writes[2].params.id,'new');assert.equal(scheduled.find(b=>b.id==='old').contentDetails.boundStreamId,null);
 assert.equal(prepared.title,'Prueba marcador');assert.equal(prepared.privacy,'private');assert.equal($('ytCreate').disabled,true);
 assert.equal($('ytEvent').value,'new');assert.equal($('ytPublish').disabled,true);
@@ -63,6 +63,8 @@ assert.equal(requests.filter(r=>r.resource==='liveBroadcasts/transition'&&r.para
 console.log('PASS: expiration never interrupts video; explicit finish stops local; reauthorization finishes exact selected event without recreating.');
 
 
+// Prepare a scheduled broadcast created by this application; never create a duplicate or bind an incompatible event.
+const beforeScheduled=requests.filter(r=>r.method==='POST'&&r.resource==='liveBroadcasts').length;$('ytEvent').value='compatible';$('ytEvent').onchange();assert.equal($('ytUseCompatible').disabled,false);$('ytUseCompatible').onclick();await sleep();await sleep();assert.equal(prepared.title,'Partido creado aquí');assert.equal(requests.filter(r=>r.method==='POST'&&r.resource==='liveBroadcasts').length,beforeScheduled);assert.equal(scheduled.find(b=>b.id==='old').contentDetails.boundStreamId,null);await $('ytRestore').onclick();assert.equal(prepared,null);console.log('PASS: compatible scheduled event loads; mobile/foreign fixture hidden and unchanged.');
 // Recover existing dedicated HLS broadcast without modifying any YouTube resource.
 const recoverId='abcdefghijk';const old=event(recoverId,'Prueba anterior','private','streamnew');old.status.lifeCycleStatus='live';scheduled.push(old);
 stream.snippet.title='Son Ferrer · Emisión web · Prueba anterior';
