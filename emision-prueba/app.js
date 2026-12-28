@@ -6,7 +6,9 @@ const token=new URLSearchParams(location.hash.slice(1)).get('acceso')||sessionSt
 if(token){sessionStorage.setItem('previewAccess',token);history.replaceState(null,'',location.pathname)}
 const canvas=$('canvas'),ctx=canvas.getContext('2d',{alpha:false}),video=$('video');
 let youtube=null,preparedKey='',retryTimer=null,retryCount=0,interrupted=false,autoResume=false,openingCamera=false;
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));const quality=2000000;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));const profile={width:854,height:480,fps:25,bitrate:1500000,retryBitrate:1100000};
+// Keep the full-size scoreboard layout coordinates while encoding fewer pixels.
+ctx.setTransform(profile.width/1280,0,0,profile.height/720,0,0);
 function usableCamera(){return !!stream&&stream.getVideoTracks().some(t=>t.readyState==='live')&&stream.getAudioTracks().some(t=>t.readyState==='live');}
 function cancelRetry(){clearTimeout(retryTimer);retryTimer=null;autoResume=false;}
 function resumeNotice(message){interrupted=true;$('resumeBox').hidden=false;$('resumeStatus').textContent=message;$('sendPanel').open=true;refreshButtons();}
@@ -74,13 +76,17 @@ $('dockStop').onclick=()=>$('end').click();
 setInterval(updateDock,350);
 function refreshButtons(){const ready=!!stream&&!active;$('test').disabled=!ready;$('test').hidden=!ready||hasTest;$('go').disabled=!ready||!hasTest||((!preparedKey||preparedAutoStart)&&!$('confirm').checked)||!($('key').value.trim()||preparedKey)||!token||(preparedKey&&!score);$('end').disabled=!active||!active.live;$('camera').disabled=!!stream||!!active;$('camera').hidden=!!stream;$('stop').disabled=!stream||!!active;$('stop').hidden=!stream;$('match').disabled=!!active&&active.live||interrupted;$('autoMatch').disabled=!!active||interrupted;$('resumeSame').disabled=!!active||openingCamera||!preparedKey||!youtube?.canResume();$('cancelResume').hidden=!autoResume;youtube?.controls();updateDock();}
 $('confirm').onchange=refreshButtons;$('key').oninput=refreshButtons;
-async function acquireCamera(){if(openingCamera)return false;if(usableCamera())return true;openingCamera=true;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('El navegador no permite acceso a la cámara. Abre en Safari.');if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:25,max:25}},audio:{echoCancellation:false,noiseSuppression:false,channelCount:1}});video.srcObject=stream;await video.play();hasTest=false;status('Cámara activada. Vista previa local, todavía no estás emitiendo.');const input=stream;input.getTracks().forEach(t=>t.onended=()=>{if(stream!==input)return;stream=null;hasTest=false;if(active)stopEncode('La cámara o el micrófono se han interrumpido.',{retry:false});refreshButtons();});return true;}catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;status('No se pudo activar: '+e.message);return false;}finally{openingCamera=false;refreshButtons();}}
+async function acquireCamera(){if(openingCamera)return false;if(usableCamera())return true;openingCamera=true;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('El navegador no permite acceso a la cámara. Abre en Safari.');if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:profile.width},height:{ideal:profile.height},aspectRatio:{ideal:16/9},frameRate:{ideal:profile.fps,max:profile.fps}},audio:{echoCancellation:false,noiseSuppression:false,channelCount:1}});video.srcObject=stream;await video.play();hasTest=false;status('Cámara activada. Vista previa local, todavía no estás emitiendo.');const input=stream;input.getTracks().forEach(t=>t.onended=()=>{if(stream!==input)return;stream=null;hasTest=false;if(active)stopEncode('La cámara o el micrófono se han interrumpido.',{retry:false});refreshButtons();});return true;}catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;status('No se pudo activar: '+e.message);return false;}finally{openingCamera=false;refreshButtons();}}
 $('camera').onclick=async()=>{if(await acquireCamera()&&!active){status('Cámara activada. Comprobando vídeo y audio durante 10 segundos…');await startEncode(false);}};
 $('stop').onclick=()=>{cancelRetry();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;hasTest=false;status('Cámara apagada. No se está emitiendo.');refreshButtons()};
-async function checkEncoder(){
+async function checkEncoder(bitrate=profile.bitrate){
  if(!canvas.captureStream)throw Error('Este navegador no admite capturar la imagen con marcador. Prueba Safari actualizado.');
- const v=await canEncodeVideo('avc',{width:1280,height:720,bitrate:quality}); let a=await canEncodeAudio('aac',{numberOfChannels:1,sampleRate:48000,bitrate:96000}); if(!a){registerAacEncoder();a=await canEncodeAudio('aac',{numberOfChannels:1,sampleRate:48000,bitrate:96000});}
- if(!v||!a)throw Error('Codificación no compatible: '+(!v?'H.264 ':'')+(!a?'AAC ':'')+'. Prueba Safari y comprueba la versión de iOS.');
+ const base={width:profile.width,height:profile.height,frameRate:profile.fps,bitrate,latencyMode:'realtime'};
+ const choices=[{hardwareAcceleration:'prefer-hardware',bitrateMode:'constant'},{bitrateMode:'constant'},{hardwareAcceleration:'prefer-hardware'},{}];
+ let videoOptions=null;for(const choice of choices){try{if(await canEncodeVideo('avc',{...base,...choice})){videoOptions=choice;break;}}catch{}}
+ let audio=await canEncodeAudio('aac',{numberOfChannels:1,sampleRate:48000,bitrate:96000});if(!audio){registerAacEncoder();audio=await canEncodeAudio('aac',{numberOfChannels:1,sampleRate:48000,bitrate:96000});}
+ if(!videoOptions||!audio)throw Error('Codificación no compatible: '+(!videoOptions?'H.264 ':'')+(!audio?'AAC ':'')+'. Prueba Safari y comprueba la versión de iOS.');
+ return videoOptions;
 }
 async function pushFile(name,buffer,state){
  const type=name.endsWith('.ts')?'video/mp2t':'application/vnd.apple.mpegurl';let last='';for(let i=0;i<5;i++){
@@ -102,12 +108,26 @@ function enqueueUpload(state,name,buffer){
  if(!state.draining)state.draining=drainUploads(state);
 }
 async function drainUploads(state){
- try{while(state.queue.length&&!state.fault&&!state.cancel.signal.aborted){const entry=state.queue[0];await pushFile(entry.name,entry.buffer,state);if(state.cancel.signal.aborted||active!==state)return;state.queue.shift();if(entry.name.endsWith('.ts')){state.uploadedSegments++;state.lastAck=Date.now();}else state.uploadedPlaylists++;youtube?.markSending();if(state.uploadedSegments>=3){retryCount=0;interrupted=false;$('resumeBox').hidden=true;}$('sendStatus').textContent='Señal recibida por YouTube · '+state.uploadedSegments+' segmentos · '+Math.round((Date.now()-state.started)/1000)+' s.';}}
+ try{while(state.queue.length&&!state.fault&&!state.cancel.signal.aborted){const entry=state.queue[0];await pushFile(entry.name,entry.buffer,state);if(state.cancel.signal.aborted||active!==state)return;state.queue.shift();if(entry.name.endsWith('.ts')){state.uploadedSegments++;state.lastAck=Date.now();}else state.uploadedPlaylists++;youtube?.markSending();if(state.uploadedSegments>=3){retryCount=0;interrupted=false;$('resumeBox').hidden=true;}$('sendStatus').textContent=signalSummary(state);}}
  catch(e){if(active===state&&!state.stopping)queueMicrotask(()=>{if(active===state)stopEncode(e.message||'Conexión interrumpida',{retry:true})})}
  finally{state.draining=null;}
 }
 async function holdScreen(state){if(state.stopping||document.hidden||active!==state||state.wakePending||state.wake&&!state.wake.released||!navigator.wakeLock)return;state.wakePending=true;try{const wake=await navigator.wakeLock.request('screen');if(active!==state||state.stopping){await wake?.release();return}state.wake=wake;}catch{}finally{state.wakePending=false}}
-function startWatchdog(state){state.watch=setInterval(()=>{if(active!==state||state.stopping)return;holdScreen(state);if(state.live){const age=Date.now()-state.lastAck;if(age>35000){stopEncode('No se reciben segmentos de vídeo desde hace 35 segundos.',{retry:true});}else if(age>9000&&state.uploadedSegments)$('sendStatus').textContent='Señal inestable · manteniendo el directo y recuperando el envío…';}},3000)}
+function measureFrames(state,now=Date.now()){
+ if(!state.measureAt){state.measureAt=now;state.lastFrameCount=state.encodedFrames;return;}
+ const seconds=(now-state.measureAt)/1000;if(seconds<2)return;
+ state.measuredFps=Math.round((state.encodedFrames-state.lastFrameCount)/seconds);
+ state.lowFpsWindows=state.measuredFps<18?state.lowFpsWindows+1:0;state.measureAt=now;state.lastFrameCount=state.encodedFrames;
+}
+function signalSummary(state,now=Date.now()){
+ const wait=now-state.lastAck,queued=state.queue.filter(x=>x.name.endsWith('.ts')).length;
+ const fps=state.measuredFps===null?'':(' · '+state.measuredFps+' fps');
+ if(wait>8000||queued>=3)return 'SUBIDA LENTA · recuperando señal'+fps+' · cola '+queued;
+ if(state.lowFpsWindows>=2)return 'VÍDEO LENTO EN EL IPHONE'+fps+' · YouTube recibe datos';
+ if(!state.uploadedSegments)return 'Conectando vídeo a YouTube…';
+ return 'Señal recibida · 480p'+fps+' · '+state.uploadedSegments+' segmentos';
+}
+function startWatchdog(state){state.watch=setInterval(()=>{if(active!==state||state.stopping)return;holdScreen(state);if(state.live){const now=Date.now(),age=now-state.lastAck;measureFrames(state,now);if(age>35000){stopEncode('No se reciben segmentos de vídeo desde hace 35 segundos.',{retry:true});}else $('sendStatus').textContent=signalSummary(state,now);}},3000)}
 function hlsHistory(eventId,prefix){const key=eventId?'sonferrer-hls-position-'+eventId:'';let prior=null;try{if(key)prior=JSON.parse(sessionStorage.getItem(key)||'null')}catch{};if(!prior||!/^[a-zA-Z0-9_-]+\.m3u8$/.test(prior.playlist)||!Number.isSafeInteger(prior.next)||prior.next<0)prior=null;return {key,playlist:prior?.playlist||prefix+'.m3u8',offset:prior?.next||0,generation:prior?Math.max(0,Number(prior.generation)||0)+1:0,next:prior?.next||0};}
 function adjustManifest(manifest,history){
  const match=manifest.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/),count=(manifest.match(/^#EXTINF:/gm)||[]).length;
@@ -128,12 +148,12 @@ async function startEncode(live,resume=false){
  const key=live?(preparedKey||$('key').value.trim()):'',prefix='m'+crypto.randomUUID().replaceAll('-',''),files=new Map();
  if(live&&!/^[a-zA-Z0-9_-]{8,160}$/.test(key)){status('Revisa la clave HLS.');return}
  if(live)$('key').value='';
- const state={live,resume,bitrate:resume?1500000:quality,stopping:false,segments:0,bytes:0,uploadedSegments:0,uploadedPlaylists:0,key,files,started:Date.now(),lastAck:Date.now(),fault:false,cancel:new AbortController(),queue:[],draining:null,history:hlsHistory(live&&preparedKey?youtube?.eventId():null,prefix)};
+ const state={live,resume,bitrate:resume?profile.retryBitrate:profile.bitrate,encodedFrames:0,lastFrameCount:0,measureAt:0,measuredFps:null,lowFpsWindows:0,stopping:false,segments:0,bytes:0,uploadedSegments:0,uploadedPlaylists:0,key,files,started:Date.now(),lastAck:Date.now(),fault:false,cancel:new AbortController(),queue:[],draining:null,history:hlsHistory(live&&preparedKey?youtube?.eventId():null,prefix)};
  if(live){manualMatch=true;try{const id=youtube?.eventId();if(id&&score&&score!==demo)sessionStorage.setItem('sonferrer-event-match-'+id,score.id);}catch{}cancelRetry();autoResume=!!preparedKey;}
  active=state;refreshButtons();$('encoding').textContent='Comprobando codificadores…';
  try{
- if(live&&preparedKey){const verifiedKey=await youtube.verifyPreparedForSend({resume,signal:state.cancel.signal});if(state.stopping||active!==state)return;state.key=preparedKey=verifiedKey;}await checkEncoder();if(state.stopping||active!==state)return;if(!stream.getAudioTracks().length)throw Error('No hay micrófono disponible.');
- state.capture=canvas.captureStream(25);
+ if(live&&preparedKey){const verifiedKey=await youtube.verifyPreparedForSend({resume,signal:state.cancel.signal});if(state.stopping||active!==state)return;state.key=preparedKey=verifiedKey;}const videoOptions=await checkEncoder(state.bitrate);if(state.stopping||active!==state)return;if(!stream.getAudioTracks().length)throw Error('No hay micrófono disponible.');
+ state.capture=canvas.captureStream(profile.fps);const captureTrack=state.capture.getVideoTracks()[0];try{captureTrack.contentHint='motion';}catch{}
  state.output=new Output({format:new HlsOutputFormat({segmentFormat:new MpegTsOutputFormat(),targetDuration:2,live:true,maxLiveSegmentCount:4,getPlaylistPath:()=>state.history.playlist,getSegmentPath:info=>prefix+'-'+info.n+'.ts'}),target:new PathedTarget('',({path,isRoot})=>isRoot?new NullTarget():new BufferTarget({onFinalize:async buffer=>{
      if(state.fault||state.cancel.signal.aborted)return;const name=String(path).split('/').pop();if(!name||(!name.startsWith(prefix)&&name!==state.history.playlist))return;
      if(name.endsWith('.m3u8')){let manifest=new TextDecoder().decode(buffer);if([...manifest.matchAll(/#EXTINF:([0-9.]+)/g)].some(v=>Number(v[1])>5)){if(live&&active===state)queueMicrotask(()=>stopEncode('El iPhone se ha ralentizado; se reinicia la señal del mismo directo.',{retry:true}));else throw Error('Segmento de vídeo demasiado largo.');return;}manifest=manifest.replace(/#EXT-X-TARGETDURATION:[0-9]+/,'#EXT-X-TARGETDURATION:5');if(live)manifest=adjustManifest(manifest,state.history);buffer=new TextEncoder().encode(manifest).buffer;}
@@ -141,23 +161,24 @@ async function startEncode(live,resume=false){
      if(live){enqueueUpload(state,name,buffer);}
      else if(name.endsWith('.m3u8'))files.set(name,buffer);
  }}))});
- state.v=new MediaStreamVideoTrackSource(state.capture.getVideoTracks()[0],{codec:'avc',bitrate:state.bitrate,keyFrameInterval:1,latencyMode:'realtime'},{frameRate:25});
+ state.v=new MediaStreamVideoTrackSource(captureTrack,{codec:'avc',bitrate:state.bitrate,keyFrameInterval:2,latencyMode:'realtime',...videoOptions,onEncodedPacket(){state.encodedFrames++;}},{frameRate:profile.fps});
  state.a=new MediaStreamAudioTrackSource(stream.getAudioTracks()[0],{codec:'aac',bitrate:96000,transform:{numberOfChannels:1,sampleRate:48000}});
- state.output.addVideoTrack(state.v,{frameRate:25});state.output.addAudioTrack(state.a);
+ state.output.addVideoTrack(state.v,{frameRate:profile.fps});state.output.addAudioTrack(state.a);
  state.v.errorPromise.catch(e=>{if(active===state)stopEncode(e.message,{retry:true})});state.a.errorPromise.catch(e=>{if(active===state)stopEncode(e.message,{retry:true})});
  if(state.stopping||active!==state)return;await state.output.start();if(state.stopping||active!==state){try{await state.output.cancel()}catch{}return;}
  $('encoding').textContent=live?'Codificación activa. Mantén el iPhone desbloqueado.':'Codificando 10 segundos de prueba local…';
- if(live){state.lastAck=Date.now();$('sendStatus').textContent=resume?'Reanudando el mismo directo…':'Enviando; espera la vista previa de YouTube Studio.';startWatchdog(state);}
+ state.measureAt=Date.now();state.lastFrameCount=state.encodedFrames;
+ if(live){state.lastAck=Date.now();$('sendStatus').textContent=resume?'Reanudando el mismo directo…':'Enviando en modo fluido; espera la confirmación de YouTube.';startWatchdog(state);}
  else state.timer=setTimeout(()=>stopEncode(),10000);
  await holdScreen(state);
  }catch(e){if(active===state)await stopEncode(e.message||'No se pudo iniciar',{retry:!String(e.message).match(/cambió|terminó|caducada|no usa|cancelada/i)&&(resume||!String(e.message).match(/otra emisión|recibe señal/i))});}
 }
 async function stopEncode(error,{retry=true}={}){
- const s=active;if(!s||s.stopping)return;s.stopping=true;clearTimeout(s.timer);clearInterval(s.watch);const interruptedLive=!!(error&&s.live&&preparedKey);if(error||s.live){s.fault=true;s.cancel.abort();}if(!error)cancelRetry();
+ const s=active;if(!s||s.stopping)return;s.stopping=true;s.measureEnd=Date.now();clearTimeout(s.timer);clearInterval(s.watch);const interruptedLive=!!(error&&s.live&&preparedKey);if(error||s.live){s.fault=true;s.cancel.abort();}if(!error)cancelRetry();
  try{if(s.output?.state==='started'){if(error||s.live)await Promise.race([s.output.cancel(),sleep(5000)]);else{ s.v?.close();s.a?.close();await Promise.race([s.output.finalize(),sleep(5000)]);if(s.draining)await Promise.race([s.draining,sleep(5000)]);}}}catch(e){error=error||e.message;s.fault=true;}
  s.cancel.abort();s.queue.length=0;s.capture?.getTracks().forEach(t=>t.stop());try{await s.wake?.release()}catch{}s.key='';
  if(error){$('encoding').textContent='Señal interrumpida: '+String(error).slice(0,150);$('sendStatus').textContent=s.live?'Señal detenida: '+String(error).slice(0,120):'Sin envío a YouTube.';hasTest=s.live&&usableCamera();}
- else if(!s.live){hasTest=s.segments>=2;$('encoding').textContent=hasTest?'Cámara y audio listos. Puedes enviar el vídeo.':'No se ha podido comprobar el vídeo. Repite la comprobación.';status(hasTest?'Cámara lista. Aún no estás emitiendo.':'Repite la comprobación de cámara.');window.__testFiles=s.files;}
+ else if(!s.live){hasTest=s.segments>=2&&s.encodedFrames>0;const elapsed=Math.max(1,((s.measureEnd||Date.now())-s.measureAt)/1000),fps=Math.round((s.encodedFrames-s.lastFrameCount)/elapsed);$('encoding').textContent=hasTest?(fps>=18?'Cámara y audio listos · modo fluido 480p · '+fps+' fps medidos.':'Cámara lista, pero el iPhone solo generó '+fps+' fps. Comprueba la vista previa antes de emitir.'):'No se ha podido comprobar el vídeo. Repite la comprobación.';status(hasTest?'Cámara lista. Aún no estás emitiendo.':'Repite la comprobación de cámara.');window.__testFiles=s.files;}
  else{$('sendStatus').textContent='Envío detenido. El directo sigue abierto hasta que lo finalices.';}
  active=null;if(interruptedLive){autoResume=retry&&autoResume&&!document.hidden&&usableCamera();resumeNotice(String(error).slice(0,170)+(autoResume?' · Reintentando automáticamente…':' · Pulsa Reanudar el mismo directo.'));if(autoResume)scheduleRetry();}else if(s.live){resetResume();}
  refreshButtons();youtube?.onStop();
