@@ -6,28 +6,37 @@ const token=new URLSearchParams(location.hash.slice(1)).get('acceso')||sessionSt
 if(token){sessionStorage.setItem('previewAccess',token);history.replaceState(null,'',location.pathname)}
 const canvas=$('canvas'),ctx=canvas.getContext('2d',{alpha:false}),video=$('video');
 let youtube=null,preparedKey='';
-let matches=[],demo={rival:'EQUIPO RIVAL',home:18,away:14,setsHome:1,setsAway:0,set:2,status:'En juego'},score=demo,stream=null,frame=0,active=null,lastSync=0,hasTest=false;
+let manualMatch=false;
+let matches=[],demo={category:'',rival:'EQUIPO RIVAL',home:18,away:14,setsHome:1,setsAway:0,set:2,status:'En juego'},score=demo,stream=null,frame=0,active=null,lastSync=0,hasTest=false;
 const status=s=>$('status').textContent=s;
+const ownName=m=>{const category=String(m?.category||'').trim();return category?(/son\s*ferrer/i.test(category)?category:'Son Ferrer · '+category):'Son Ferrer';};
+const rivalName=m=>String(m?.rival||'Equipo rival').trim()||'Equipo rival';
+const matchLabel=m=>m.date+' · '+ownName(m)+' vs '+rivalName(m);
+const currentDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function chooseMatch(items,old,manual,encoding,today){if(manual||encoding)return items.some(m=>m.id===old)?old:'demo';const now=items.filter(m=>m.date===today&&m.status==='En juego');if(now.length===1)return now[0].id;return items.some(m=>m.id===old)?old:'demo';}
 const setStats=()=>{const id=$('match').value;score=id==='demo'?demo:matches.find(m=>m.id===id)||null;$('demoButtons').hidden=id!=='demo';for(const el of $('demoButtons').children)el.hidden=id!=='demo';};
-$('match').onchange=setStats;$('home').onclick=()=>{demo.home++;setStats()};$('away').onclick=()=>{demo.away++;setStats()};
+$('match').onchange=()=>{manualMatch=true;setStats();};$('home').onclick=()=>{demo.home++;setStats()};$('away').onclick=()=>{demo.away++;setStats()};
 async function sync(){
  if(!token){$('sync').textContent='Sin enlace privado: solo demostración.';return}
  try{
  const res=await fetch('/api/score',{headers:{authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(6000)});
  if(!res.ok)throw Error('No se pudo leer el marcador');
- const data=await res.json();matches=data.matches;const opts=$('match'),old=opts.value,existing=Array.from(opts.options).map(x=>x.value).join('|'),next=['demo',...matches.map(x=>x.id)].join('|');
- if(existing!==next){opts.replaceChildren(new Option('Demostración (marcador de ejemplo)','demo'),...matches.map(m=>new Option(m.date+' · '+m.category+' · '+m.rival,m.id)));opts.value=old==='demo'?'demo':matches.some(x=>x.id===old)?old:'demo';if(!lastSync&&matches.some(m=>m.status==='En juego'))opts.value=matches.find(m=>m.status==='En juego').id;}
- lastSync=Date.now();setStats();$('sync').textContent='Marcador conectado · '+matches.length+' partidos recientes · '+new Date().toLocaleTimeString('es-ES');
+ const data=await res.json();if(!Array.isArray(data.matches))throw Error('Datos inválidos');if(active&&score&&score!==demo&&!data.matches.some(m=>m.id===score.id))throw Error('Partido no disponible');matches=data.matches;const opts=$('match'),old=opts.value,existing=JSON.stringify(Array.from(opts.options).map(x=>[x.value,x.text])),next=JSON.stringify([['demo','Demostración (marcador de ejemplo)'],...matches.map(m=>[m.id,matchLabel(m)])]);
+ if(existing!==next)opts.replaceChildren(new Option('Demostración (marcador de ejemplo)','demo'),...matches.map(m=>new Option(matchLabel(m),m.id)));
+ // Never switch an active encoder or a manually selected match.
+ opts.value=chooseMatch(matches,old,manualMatch,!!active,currentDate());
+ lastSync=Date.now();setStats();$('sync').textContent='Marcador conectado · '+(score&&score!==demo?ownName(score)+' vs '+rivalName(score):matches.length+' partidos recientes')+' · '+new Date().toLocaleTimeString('es-ES');
  }catch{$('sync').textContent='Marcador sin conexión. Se conserva el último resultado; reintentando…';}
 }
 let polling=false;async function poll(){if(!polling){polling=true;await sync();polling=false;}setTimeout(poll,2300)}poll();
 function textFit(text,x,y,max,size,color,weight=700){ctx.font=weight+' '+size+'px system-ui';while(ctx.measureText(text).width>max&&size>15)ctx.font=weight+' '+(--size)+'px system-ui';ctx.fillStyle=color;ctx.fillText(text,x,y);}
+function teamText(name,x,y,max,size){let text=String(name).toLocaleUpperCase('es-ES'),n=size;ctx.font='700 '+n+'px system-ui';while(ctx.measureText(text).width>max&&n>13)ctx.font='700 '+(--n)+'px system-ui';if(ctx.measureText(text).width>max){const letters=Array.from(text);while(letters.length&&ctx.measureText(letters.join('')+'…').width>max)letters.pop();text=letters.join('')+'…';}ctx.fillStyle='#fff';ctx.fillText(text,x,y);}
 function draw(){
  const w=1280,h=720;ctx.fillStyle='#061322';ctx.fillRect(0,0,w,h);
  if(stream&&video.readyState>=2&&video.videoWidth){const sw=video.videoWidth,sh=video.videoHeight,scale=Math.max(w/sw,h/sh);ctx.drawImage(video,(w-sw*scale)/2,(h-sh*scale)/2,sw*scale,sh*scale)}
  else{ctx.fillStyle='#273e51';ctx.fillRect(0,h*.48,w,h*.52);ctx.strokeStyle='#e7e9f1';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(w*.1,h*.69);ctx.lineTo(w*.9,h*.69);ctx.moveTo(w*.31,h*.48);ctx.lineTo(w*.19,h);ctx.moveTo(w*.69,h*.48);ctx.lineTo(w*.81,h);ctx.stroke();textFit('VISTA PREVIA · ACTIVA LA CÁMARA',270,340,750,28,'#a8b8cd',600)}
  if(score){const s=score,x=28,y=26,bw=390,rh=46;ctx.fillStyle='rgba(9,24,51,.93)';ctx.fillRect(x,y,bw,2*rh+36);ctx.fillStyle='#ffdc37';ctx.fillRect(x,y,7,2*rh+36);ctx.fillStyle='#153572';ctx.fillRect(x+7,y,bw-7,rh);ctx.fillStyle='#25364d';ctx.fillRect(x+7,y+rh,bw-7,rh);ctx.fillStyle='#ffdc37';ctx.fillRect(x+bw-82,y,50,rh);ctx.fillStyle='#e9eef8';ctx.fillRect(x+bw-82,y+rh,50,rh);
- textFit('SON FERRER',x+18,y+31,290,25,'#fff');textFit(s.rival.toUpperCase(),x+18,y+rh+31,265,24,'#fff');
+ teamText(ownName(s),x+18,y+31,bw-108,25);teamText(rivalName(s),x+18,y+rh+31,bw-108,24);
  ctx.textAlign='center';textFit(String(s.home),x+bw-57,y+32,45,29,'#142341',900);textFit(String(s.away),x+bw-57,y+rh+32,45,29,'#142341',900);textFit(String(s.setsHome),x+bw-16,y+29,28,21,'#fff');textFit(String(s.setsAway),x+bw-16,y+rh+29,28,21,'#fff');ctx.textAlign='left';textFit('SET '+s.set+'   ·   PUNTOS / SETS'+(s.status==='Finalizado'?' · FINAL':''),x+17,y+2*rh+24,bw-26,15,'#d7e2f5',650);
  if(s!==demo&&Date.now()-lastSync>15000)textFit('MARCADOR SIN CONEXIÓN',x,y+2*rh+60,480,19,'#ffb03a')}
  frame=requestAnimationFrame(draw);
