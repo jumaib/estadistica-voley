@@ -11,12 +11,19 @@ let matches=[],demo={category:'',rival:'EQUIPO RIVAL',home:18,away:14,setsHome:1
 const status=s=>$('status').textContent=s;
 const officialClubNames={'cadete azul':'LORACAR CV SON FERRER','cadete a':'LORACAR CV SON FERRER','infantil azul':'LORACAR CV SON FERRER','infantil a':'LORACAR CV SON FERRER'};
 const ownName=m=>{const category=String(m?.category||'').trim(),key=category.toLocaleLowerCase('es-ES').replace(/\s+/g,' ');return officialClubNames[key]||(category?(/son\s*ferrer/i.test(category)?category.toLocaleUpperCase('es-ES'):'CV SON FERRER · '+category.toLocaleUpperCase('es-ES')):'CV SON FERRER');};
-const titleFor=m=>((m?.category?String(m.category).toLocaleUpperCase('es-ES')+': ':'')+ownName(m)+' vs '+rivalName(m).toLocaleUpperCase('es-ES')).slice(0,100);
+const titleFor=m=>((m?.category?String(m.category).toLocaleUpperCase('es-ES')+': ':'')+displayName(m,'home')+' vs '+displayName(m,'away').toLocaleUpperCase('es-ES')).slice(0,100);
 const rivalName=m=>String(m?.rival||'Equipo rival').trim()||'Equipo rival';
+const matchKey=m=>m===demo?'demo':m?.id;
+let labels=Object.create(null);try{const saved=JSON.parse(sessionStorage.getItem('scoreboard-team-labels-v1')||'{}');if(saved&&typeof saved==='object')labels=Object.assign(Object.create(null),saved)}catch{}
+const defaultName=(m,side)=>side==='home'?ownName(m):rivalName(m);
+const displayName=(m,side)=>String(labels[matchKey(m)]?.[side]||'').trim()||defaultName(m,side);
+function syncNameFields(){for(const side of ['home','away']){const field=$(side+'Label');field.disabled=!score;if(document.activeElement!==field)field.value=score?displayName(score,side):''}}
+function editLabel(side){if(!score)return;manualMatch=true;const key=matchKey(score),field=$(side+'Label');labels[key]={...labels[key],[side]:field.value.trim()};try{sessionStorage.setItem('scoreboard-team-labels-v1',JSON.stringify(labels))}catch{}setStats();}
+for(const side of ['home','away']){$(side+'Label').addEventListener('input',()=>editLabel(side));$(side+'Label').addEventListener('blur',syncNameFields)}
 const matchLabel=m=>m.date+' · '+m.category+' · '+ownName(m)+' vs '+rivalName(m);
 const currentDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function chooseMatch(items,old,manual,encoding,today){const keep=items.some(m=>m.id===old)?old:'demo';if(manual||encoding)return keep;const candidates=items.filter(m=>m.date===today&&['En juego','En preparación'].includes(m.status));if(candidates.length===1)return candidates[0].id;return keep;}
-const setStats=()=>{const id=$('match').value;score=id==='demo'?demo:matches.find(m=>m.id===id)||null;$('demoButtons').hidden=score!==demo;for(const el of $('demoButtons').children)el.hidden=score!==demo;$('autoMatch').hidden=!manualMatch;const field=$('ytNewTitle');if(field.value===suggestedTitle){suggestedTitle=score&&score!==demo?titleFor(score):'Prueba marcador';field.value=suggestedTitle;}refreshButtons();};
+const setStats=()=>{const id=$('match').value;score=id==='demo'?demo:matches.find(m=>m.id===id)||null;$('demoButtons').hidden=score!==demo;for(const el of $('demoButtons').children)el.hidden=score!==demo;$('autoMatch').hidden=!manualMatch;syncNameFields();const field=$('ytNewTitle');if(field.value===suggestedTitle){suggestedTitle=score&&score!==demo?titleFor(score):'Prueba marcador';field.value=suggestedTitle;}refreshButtons();};
 $('match').onchange=()=>{manualMatch=true;setStats();};$('autoMatch').onclick=()=>{if(active)return;manualMatch=false;$('match').value=chooseMatch(matches,'demo',false,false,currentDate());setStats();};$('home').onclick=()=>{demo.home++;setStats()};$('away').onclick=()=>{demo.away++;setStats()};
 async function sync(){
  if(!token){$('sync').textContent='Sin enlace privado: solo demostración.';return}
@@ -38,7 +45,7 @@ function draw(){
  if(stream&&video.readyState>=2&&video.videoWidth){const sw=video.videoWidth,sh=video.videoHeight,scale=Math.max(w/sw,h/sh);ctx.drawImage(video,(w-sw*scale)/2,(h-sh*scale)/2,sw*scale,sh*scale)}
  else{ctx.fillStyle='#273e51';ctx.fillRect(0,h*.48,w,h*.52);ctx.strokeStyle='#e7e9f1';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(w*.1,h*.69);ctx.lineTo(w*.9,h*.69);ctx.moveTo(w*.31,h*.48);ctx.lineTo(w*.19,h);ctx.moveTo(w*.69,h*.48);ctx.lineTo(w*.81,h);ctx.stroke();textFit('VISTA PREVIA · ACTIVA LA CÁMARA',270,340,750,28,'#a8b8cd',600)}
  if(score){const s=score,x=28,y=26,bw=390,rh=46;ctx.fillStyle='rgba(9,24,51,.93)';ctx.fillRect(x,y,bw,2*rh+36);ctx.fillStyle='#ffdc37';ctx.fillRect(x,y,7,2*rh+36);ctx.fillStyle='#153572';ctx.fillRect(x+7,y,bw-7,rh);ctx.fillStyle='#25364d';ctx.fillRect(x+7,y+rh,bw-7,rh);ctx.fillStyle='#ffdc37';ctx.fillRect(x+bw-82,y,50,rh);ctx.fillStyle='#e9eef8';ctx.fillRect(x+bw-82,y+rh,50,rh);
- teamText(ownName(s),x+18,y+31,bw-108,25);teamText(rivalName(s),x+18,y+rh+31,bw-108,24);
+ teamText(displayName(s,'home'),x+18,y+31,bw-108,25);teamText(displayName(s,'away'),x+18,y+rh+31,bw-108,24);
  ctx.textAlign='center';textFit(String(s.home),x+bw-57,y+32,45,29,'#142341',900);textFit(String(s.away),x+bw-57,y+rh+32,45,29,'#142341',900);textFit(String(s.setsHome),x+bw-16,y+29,28,21,'#fff');textFit(String(s.setsAway),x+bw-16,y+rh+29,28,21,'#fff');ctx.textAlign='left';textFit('SET '+s.set+'   ·   PUNTOS / SETS'+(s.status==='Finalizado'?' · FINAL':''),x+17,y+2*rh+24,bw-26,15,'#d7e2f5',650);
  if(s!==demo&&Date.now()-lastSync>15000)textFit('MARCADOR SIN CONEXIÓN',x,y+2*rh+60,480,19,'#ffb03a')}
  frame=requestAnimationFrame(draw);
