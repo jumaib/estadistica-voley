@@ -21,12 +21,12 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
  function busyUI(v){busy=v;controls();}
  function controls(){
   const b=selected(),connected=validToken()&&channelId;
-  $('ytConnect').disabled=!gisReady||busy||isSending();
-  $('ytConnect').textContent=pendingFinish?'Reconectar y finalizar':prepared&&!connected?'Reconectar control de YouTube':'Conectar canal de YouTube';
+  $('ytConnect').disabled=!gisReady||busy||isSending()||!!connected;
+  $('ytConnect').textContent=pendingFinish?'Reconectar y finalizar':prepared&&!connected?'Reconectar control de YouTube':connected?'✓ Canal conectado':'Conectar canal de YouTube';
   const mins=Math.max(0,Math.ceil((expiry-Date.now()-30000)/60000));
-  $('ytAuthStatus').textContent=pendingFinish?'El envío local está detenido. Reconecta para finalizar solamente el directo seleccionado.':connected?'Control de YouTube activo · '+mins+' min restantes. El vídeo no depende de este permiso.':prepared&&isSending()?'El permiso de control ha caducado. El vídeo continúa. No recargues ni salgas de esta página. Al terminar, pulsa Finalizar y reconecta.':prepared?'Reconecta el control sin volver a crear el directo.':'';
+  $('ytAuthStatus').textContent=pendingFinish?'El envío local está detenido. Reconecta para finalizar solamente el directo seleccionado.':connected?(mins<=5?'El permiso caduca en '+mins+' min. El vídeo seguirá.':''):prepared&&isSending()?'El permiso de control ha caducado. El vídeo continúa. No recargues ni salgas de esta página. Al terminar, pulsa Finalizar y reconecta.':prepared?'Reconecta el control sin volver a crear el directo.':'';
 
-  $('ytReload').disabled=!connected||busy||isSending();
+  $('ytNewPanel').hidden=!connected||!!prepared;$('ytLinks').hidden=!prepared;$('ytControlRow').hidden=!!isSending()||!prepared||!prepared.live;$('ytPublish').hidden=true;$('ytReload').disabled=!connected||busy||isSending();
   $('ytCleanup').disabled=!connected||busy||isSending();
   $('ytEvent').disabled=!connected||busy||isSending()||!!prepared;
   $('ytPrepare').disabled=!connected||busy||isSending()||!!prepared||!isUpcoming(b);
@@ -76,10 +76,10 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   events=[...new Map(items.flat().map(b=>[b.id,b])).values()].sort((a,b)=>String(a.snippet?.scheduledStartTime||'').localeCompare(String(b.snippet?.scheduledStartTime||'')));
   $('ytEvent').replaceChildren(new Option(events.length?'Selecciona un directo':'No hay directos programados o activos',''),...events.map(b=>new Option((isUpcoming(b)?'PROGRAMADO · ':'ACTIVO · ')+(b.snippet?.title||b.id),b.id)));
   if(events.some(b=>b.id===old))$('ytEvent').value=old;
-  status('Canal @voleysonfe conectado · '+events.length+' directos encontrados.');showDetail();
+  status('Canal @voleysonfe conectado.');showDetail();
  }
  async function connectAccount(){
-  await checkedChannel();await loadEvents();
+  await checkedChannel();await loadEvents();$('ytNewPanel').open=true;
  }
  function loadGIS(){
   if(gisReady||gisLoading)return;gisLoading=true;status('Cargando autorización de Google…');
@@ -223,7 +223,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
    controls();
   }catch(e){status(apiError(e));controls()}finally{polling=false}
  }
- function clearPrepared(){prepared=null;pendingFinish=false;publishConfirmUntil=0;finishConfirmUntil=0;failure('');onClear();controls()}
+ function clearPrepared(){prepared=null;$('ytNewPanel').open=true;$('ytNewDate').value='';pendingFinish=false;publishConfirmUntil=0;finishConfirmUntil=0;failure('');onClear();controls()}
  const delay=ms=>new Promise(r=>setTimeout(r,ms));
  async function publish(){
   if(!prepared||!prepared.active||!isSending())throw Error('YouTube todavía no recibe la señal.');
@@ -255,7 +255,7 @@ export function setupYouTube({onPrepared,onClear,onStop,isSending,localReady}){
   status('Directo finalizado. El vídeo se conserva en el canal.');clearPrepared();await loadEvents();
  }
  try{clientId=localStorage.getItem('sonferrer-youtube-client')||'169733220885-2ooih6l7mtr1gd8jn72qm42qo3qd7qo9.apps.googleusercontent.com'}catch{clientId='169733220885-2ooih6l7mtr1gd8jn72qm42qo3qd7qo9.apps.googleusercontent.com'}
- if(clientPattern.test(clientId)){$('ytClient').value=clientId;loadGIS();}else{$('ytSetup').open=true;status('Falta el ID de cliente OAuth, que se configura una vez.');}
+ if(clientPattern.test(clientId)){$('ytClient').value=clientId;loadGIS();}else{$('advancedPanel').open=true;$('ytSetup').open=true;status('Falta el ID de cliente OAuth, que se configura una vez.');}
  $('ytSave').onclick=()=>{const v=$('ytClient').value.trim();if(!clientPattern.test(v)){status('El ID debe terminar en .apps.googleusercontent.com');return}if(prepared){status('Restaura primero el directo preparado.');return}clientId=v;token='';channelId='';try{localStorage.setItem('sonferrer-youtube-client',clientId)}catch{}$('ytSetup').open=false;loadGIS();if(gisReady)status('Configuración guardada. Pulsa Conectar canal de YouTube.');controls()};
  async function reconnectPrepared(){
   await checkedChannel();
