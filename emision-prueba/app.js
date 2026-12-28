@@ -13,9 +13,9 @@ const ownName=m=>{const category=String(m?.category||'').trim();return category?
 const rivalName=m=>String(m?.rival||'Equipo rival').trim()||'Equipo rival';
 const matchLabel=m=>m.date+' · '+ownName(m)+' vs '+rivalName(m);
 const currentDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-function chooseMatch(items,old,manual,encoding,today){if(manual||encoding)return items.some(m=>m.id===old)?old:'demo';const now=items.filter(m=>m.date===today&&m.status==='En juego');if(now.length===1)return now[0].id;return items.some(m=>m.id===old)?old:'demo';}
+function chooseMatch(items,old,manual,encoding,today){const keep=items.some(m=>m.id===old)?old:'demo';if(manual||encoding)return keep;const candidates=items.filter(m=>m.date===today&&['En juego','En preparación'].includes(m.status));if(candidates.length===1)return candidates[0].id;return keep;}
 const setStats=()=>{const id=$('match').value;score=id==='demo'?demo:matches.find(m=>m.id===id)||null;$('demoButtons').hidden=id!=='demo';for(const el of $('demoButtons').children)el.hidden=id!=='demo';};
-$('match').onchange=()=>{manualMatch=true;setStats();};$('home').onclick=()=>{demo.home++;setStats()};$('away').onclick=()=>{demo.away++;setStats()};
+$('match').onchange=()=>{manualMatch=true;setStats();};$('autoMatch').onclick=()=>{if(active)return;manualMatch=false;$('match').value=chooseMatch(matches,'demo',false,false,currentDate());setStats();};$('home').onclick=()=>{demo.home++;setStats()};$('away').onclick=()=>{demo.away++;setStats()};
 async function sync(){
  if(!token){$('sync').textContent='Sin enlace privado: solo demostración.';return}
  try{
@@ -56,7 +56,7 @@ $('dockPublish').onclick=()=>$('ytPublish').click();
 $('dockFinish').onclick=()=>$('ytFinish').click();
 $('dockStop').onclick=()=>$('end').click();
 setInterval(updateDock,350);
-function refreshButtons(){const ready=!!stream&&!active;$('test').disabled=!ready;$('go').disabled=!ready||!hasTest||!$('confirm').checked||!($('key').value.trim()||preparedKey)||!token;$('end').disabled=!active||!active.live;$('camera').disabled=!!stream||!!active;$('stop').disabled=!stream||!!active;$('match').disabled=!!active&&active.live;youtube?.controls();updateDock();}
+function refreshButtons(){const ready=!!stream&&!active;$('test').disabled=!ready;$('go').disabled=!ready||!hasTest||!$('confirm').checked||!($('key').value.trim()||preparedKey)||!token;$('end').disabled=!active||!active.live;$('camera').disabled=!!stream||!!active;$('stop').disabled=!stream||!!active;$('match').disabled=!!active&&active.live;$('autoMatch').disabled=!!active;youtube?.controls();updateDock();}
 $('confirm').onchange=refreshButtons;$('key').oninput=refreshButtons;
 $('camera').onclick=async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw Error('El navegador no permite acceso a la cámara. Abre en Safari.');stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:25,max:30}},audio:{echoCancellation:false,noiseSuppression:false,channelCount:1}});video.srcObject=stream;await video.play();hasTest=false;status('Cámara activada. Vista previa local, todavía no estás emitiendo.');stream.getTracks().forEach(t=>t.onended=()=>{if(active)stopEncode('La cámara o el micrófono se han interrumpido.');});}catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;status('No se pudo activar: '+e.message)}refreshButtons()};
 $('stop').onclick=()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;hasTest=false;status('Cámara apagada. No se está emitiendo.');refreshButtons()};
