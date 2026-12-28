@@ -6,7 +6,7 @@ try{const cached=JSON.parse(localStorage.getItem(syncKey));if(cached&&Number.isI
 const clone=s=>JSON.parse(JSON.stringify(s));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function localSnapshot(){return clone({matches:db,teams})}
-function cloudStatus(text,state){$('cloudState').textContent=text;$('cloudState').dataset.state=state}
+function cloudStatus(text,state){$('cloudState').textContent=text;$('cloudState').dataset.state=state;if(typeof renderFinishedProtection==='function')renderFinishedProtection()}
 function writeLocal(){try{localStorage.setItem(key,JSON.stringify(db));localStorage.setItem(teamsKey,JSON.stringify(teams));storageOK=true}catch{storageOK=false;$('saveState').textContent='Copia local no disponible: descarga una copia'}}
 function acknowledge(revision,data){cloudBase={revision,data:clone(data)};try{localStorage.setItem(syncKey,JSON.stringify(cloudBase))}catch{}}
 function mergeSnapshots(base,local,remote,keepBoth=false){
@@ -25,9 +25,11 @@ function mergeSnapshots(base,local,remote,keepBoth=false){
  }
  return{data:merged,conflict};
 }
-function applySnapshot(data){const id=current.id;db=normalizeMatches(clone(data.matches));teams=clone(data.teams);if(!db.length)db=[fresh()];current=db.find(m=>m.id===id)||db[0];history.length=0;writeLocal();draw()}
+function applySnapshot(data){const id=current.id;db=normalizeMatches(clone(data.matches));teams=clone(data.teams);if(!db.length)db=[fresh()];current=db.find(m=>m.id===id)||db[0];history.length=0;refreshFinishedBaselines();writeLocal();draw()}
 function queueCloudSave(){clearTimeout(cloudTimer);if(cloudConflict){cloudStatus('Conflicto: conserva ambas versiones','error');return}cloudStatus('Pendiente de guardar en Cloudflare','pending');cloudTimer=setTimeout(()=>void synchronize(),450)}
 window.queueCloudSave=queueCloudSave;
+window.queueFinalCloudSave=()=>{if(!cloudBusy&&!cloudConflict){clearTimeout(cloudTimer);void synchronize()}};
+function clearSyncedFinalApprovals(sent){const local=localSnapshot();for(const id of [...finalApprovals]){const a=local.matches.find(m=>m.id===id),b=sent.matches.find(m=>m.id===id);if(same(a,b))finalApprovals.delete(id);}saveFinalApprovals();}
 async function cloudRequest(method,body){const res=await fetch('/api/state',{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-SonFerrer-Request':'1'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});if(res.status===401)throw Error('Inicia sesión para guardar en Cloudflare');const result=await res.json();if(res.status===409)return{conflict:true,...result};if(!res.ok)throw Error(result.error||'No se pudo conectar con Cloudflare');if(result.data)result.data.matches=normalizeMatches(result.data.matches);if(!validSnapshot(result.data)||!Number.isInteger(result.revision))throw Error('Respuesta de sincronización no válida');return result}
 async function synchronize(){
  if(cloudBusy||cloudConflict)return;cloudBusy=true;clearTimeout(cloudTimer);cloudStatus('Sincronizando con Cloudflare…','pending');
@@ -44,10 +46,10 @@ async function synchronize(){
   if(!same(merged.data,localSnapshot()))applySnapshot(merged.data);
   acknowledge(remote.revision,remote.data);
   const sent=localSnapshot();
-  if(same(sent,remote.data)){cloudStatus('Guardado en Cloudflare','saved');return}
-  const written=await cloudRequest('PUT',{revision:remote.revision,data:sent});
+  if(same(sent,remote.data)){clearSyncedFinalApprovals(sent);cloudStatus('Guardado en Cloudflare','saved');return}
+  const written=await cloudRequest('PUT',{revision:remote.revision,data:sent,finishedEdits:[...finalApprovals]});
   if(written.conflict){cloudStatus('Recuperando cambios de otro dispositivo…','pending');cloudTimer=setTimeout(()=>void synchronize(),100);return}
-  acknowledge(written.revision,written.data);
+  acknowledge(written.revision,written.data);clearSyncedFinalApprovals(sent);
   if(same(localSnapshot(),sent))cloudStatus('Guardado en Cloudflare','saved');else queueCloudSave();
  }catch(error){cloudStatus((error.name==='TimeoutError'?'Conexión lenta: cambios pendientes':error.message||'Sin conexión: cambios pendientes')+'. Copia local conservada.','error');cloudTimer=setTimeout(()=>void synchronize(),10000)}finally{cloudBusy=false}
 }
