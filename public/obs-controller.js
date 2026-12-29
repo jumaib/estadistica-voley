@@ -1,0 +1,95 @@
+/* OBS controller: read-only projection of the current match, isolated from report storage. */
+(() => {
+  const ui=id=>document.getElementById(id);
+  const el=ui('obsPanel'); if(!el)return;
+  let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,baseline=null,observed='',changedAt=0,presentationEnd=0;
+  let labelsDirty=false,allowNames=false,activeLabels=null;
+  const say=s=>{ui('obsStatus').textContent=s};
+  const text=(s,n=120)=>String(s??'').trim().slice(0,n);
+  const official={'cadete azul':'LORACAR CV SON FERRER','cadete a':'LORACAR CV SON FERRER','infantil azul':'LORACAR CV SON FERRER','infantil a':'LORACAR CV SON FERRER'};
+  function defaults(){
+    const category=text(current.category),key=category.toLowerCase().replace(/\s+/g,' ');
+    return [official[key]||(category?(/son\s*ferrer/i.test(category)?category.toUpperCase():'CV SON FERRER · '+category.toUpperCase()):'CV SON FERRER'),text(current.rival)||'EQUIPO RIVAL'];
+  }
+  function refreshFields(){if(labelsDirty)return;const [a,b]=controller&&current.id===matchId&&activeLabels?activeLabels:defaults();ui('obsHome').value=a;ui('obsAway').value=b;}
+  function payload(m){
+    const active=Math.max(0,Math.min(m.bestOf===3?2:4,+m.activeSet||0));
+    const s=m.sets[active]||[0,0], wins=result();
+    return {home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice};
+  }
+  function displayPlayer(p){
+    const number=/^\d{1,3}$/.test(String(p?.number??''))?String(p.number):'';
+    const name=allowNames?text(p?.name,60).split(/\s+/)[0]:'';
+    return {number,name};
+  }
+  function roster(m){return m.players.filter(p=>p.name||String(p.number??'')!=='').map(displayPlayer).filter(p=>p.number!==''||p.name);}
+  function court(m){return {set:+m.activeSet||0,playing:m.status==='En juego'&&m.sets[m.activeSet||0]?.some(x=>+x>0),ids:[...(m.court||[])].sort(),players:Object.fromEntries(m.players.map(p=>[p.pid,displayPlayer(p)]))};}
+  function event(kind,players,out=[],incoming=[]){return {id:crypto.randomUUID(),kind,at:Date.now(),players,out,in:incoming};}
+  async function api(path,method,body={}){
+    const r=await fetch('/api/obs/'+path,{method,headers:{'Content-Type':'application/json','X-SonFerrer-Request':'1'},body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000)});
+    if(!r.ok){const e=new Error('OBS '+r.status);e.code=r.status;throw e;}return await r.json();
+  }
+  async function getLink(){if(!token){const x=await api('config','POST');token=x.token;}return location.origin+'/obs#token='+token;}
+  async function copyLink(){try{const url=await getLink();ui('obsLink').value=url;ui('obsLink').hidden=false;try{await navigator.clipboard.writeText(url);say('Enlace privado copiado. Pégalo en una fuente Navegador de OBS.');}catch{ui('obsLink').focus();ui('obsLink').select();say('Copia este enlace privado y pégalo en OBS.');}}catch{say('No se pudo obtener el enlace. Comprueba tu conexión.');}}
+  function buttons(){
+    const active=!!controller&&current.id===matchId;
+    ui('obsPresent').disabled=!active||!current.players.length;
+    ui('obsStop').disabled=!controller;ui('obsActivate').textContent=active?'Partido conectado ✓':'Usar partido abierto';
+    ui('obsActivate').disabled=active;
+  }
+  ui('obsHome').oninput=ui('obsAway').oninput=()=>{labelsDirty=true;if(controller&&current.id===matchId)activeLabels=[ui('obsHome').value,ui('obsAway').value];};
+  ui('obsNames').onchange=()=>{
+    if(ui('obsNames').checked&&!confirm('¿Confirmas que tienes autorización para mostrar los nombres de las jugadoras en la retransmisión?')){ui('obsNames').checked=false;return;}
+    allowNames=ui('obsNames').checked;notice=null;presentationEnd=0;
+    if(controller&&current.id===matchId)baseline=court(current);
+  };
+  ui('obsCopy').onclick=copyLink;
+  ui('obsActivate').onclick=async()=>{
+    if(busy)return;
+    if(!text(current.rival)){say('Abre primero un partido con rival.');return;}
+    if(controller&&matchId!==current.id&&!confirm('¿Cambiar el partido que se muestra en OBS?'))return;
+    if(!controller&&!confirm('¿Mostrar este partido en el marcador OBS? No inicia ninguna emisión en YouTube.'))return;
+    busy=true;const m=current;
+    try{notice=null;presentationEnd=0;const data=payload(m);const x=await api('activate','POST',{data});
+      token=x.token;controller=x.controller;matchId=m.id;activeLabels=[data.home,data.away];baseline=court(m);observed=JSON.stringify(baseline.ids);changedAt=Date.now();lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
+      say('Partido conectado al marcador de OBS.');buttons();
+    }catch{say('No se pudo conectar. Reintenta con internet.');}finally{busy=false;}
+  };
+  ui('obsPresent').onclick=()=>{
+    if(!controller||matchId!==current.id)return;
+    const players=roster(current);if(!players.length){say('No hay dorsales que presentar.');return;}
+    notice=event('presentation',players.slice(0,100));presentationEnd=Date.now()+players.length*4300;say('Presentación del equipo preparada.');lastSent='';
+  };
+  ui('obsCancelPresentation').onclick=()=>{notice=null;presentationEnd=0;lastSent='';say('Presentación ocultada.');};
+  ui('obsStop').onclick=async()=>{
+    if(!controller||busy)return;busy=true;
+    try{await api('stop','POST',{controller});controller='';matchId='';activeLabels=null;notice=null;baseline=null;presentationEnd=0;lastSent='';say('Marcador desconectado. No afecta al directo ni a los informes.');buttons();}catch(e){if(e.code===409){controller='';matchId='';buttons();say('El marcador se controla desde otro dispositivo.');}else say('Sin conexión. No se pudo ocultar el marcador.');}finally{busy=false;}
+  };
+  let shownId='';
+  async function tick(){
+    if(typeof current==='undefined')return;
+    if(shownId!==current.id){shownId=current.id;labelsDirty=false;refreshFields();buttons();}
+    if(!controller||busy)return;
+    if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
+    let now=Date.now();const c=court(current),fingerprint=JSON.stringify(c.ids);
+    if(fingerprint!==observed){observed=fingerprint;changedAt=now;}
+    if(!baseline||baseline.set!==c.set||!c.playing||!baseline.playing){
+      baseline=c;changedAt=now;
+    }else if(now-changedAt>=1200&&JSON.stringify(baseline.ids)!==fingerprint){
+      const removed=baseline.ids.filter(id=>!c.ids.includes(id)),added=c.ids.filter(id=>!baseline.ids.includes(id));
+      // Require a paired change and equal court count, not initial lineup or single tick.
+      if(removed.length&&removed.length===added.length&&c.ids.length>=4){
+        const out=removed.map(id=>baseline.players[id]).filter(p=>p&&(p.number||p.name)),incoming=added.map(id=>c.players[id]).filter(p=>p&&(p.number||p.name));
+        if(out.length&&incoming.length&&now>=presentationEnd)notice=event('substitution',[],out,incoming);
+        baseline=c;
+      }else if(now-changedAt>12000){baseline=c;}
+    }
+    if(notice&&now>notice.at+(notice.kind==='presentation'?notice.players.length*4300+1000:Math.max(notice.out.length,notice.in.length)*3500+1000))notice=null;
+    const data=payload(current),serialized=JSON.stringify(data);
+    if(serialized===lastSent&&now-lastAck<9000)return;
+    busy=true;
+    try{await api('state','PUT',{controller,data});lastAck=Date.now();lastSent=serialized;say(notice?.kind==='presentation'?'Presentación en OBS.':'Marcador OBS sincronizado.');}
+    catch(e){if(e.code===409){controller='';matchId='';notice=null;buttons();say('Otro dispositivo ha tomado el control de OBS.');}else say('OBS sin conexión. Reintentando…');}finally{busy=false;}
+  }
+  refreshFields();buttons();setInterval(()=>{try{void tick().catch(()=>say('Reintentando sincronización de OBS…'));}catch{}},450);
+})();
