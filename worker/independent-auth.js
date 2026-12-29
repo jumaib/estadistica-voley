@@ -50,7 +50,7 @@ function obsValidData(d){
  const pair=(a,max)=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=max);
  const player=p=>p&&Object.keys(p).every(k=>k==='number'||k==='name')&&typeof p.number==='string'&&/^\d{0,3}$/.test(p.number)&&typeof p.name==='string'&&p.name.length<=60&&(p.number||p.name);
  const list=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(player);
- if(!d||!Object.keys(d).every(k=>['home','away','points','sets','set','finished','event'].includes(k))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
+ if(!d||!Object.keys(d).every(k=>['size','home','away','points','sets','set','finished','event'].includes(k))||(d.size!==undefined&&(!Number.isInteger(d.size)||d.size<60||d.size>120))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
  if(d.event===null)return true;
  const e=d.event;if(!e||!Object.keys(e).every(k=>['id','kind','at','players','out','in'].includes(k))||typeof e.id!=='string'||e.id.length!==36||!Number.isSafeInteger(e.at)||Math.abs(Date.now()-e.at)>600000)return false;
  return e.kind==='presentation'?list(e.players,100)&&e.players.length>0&&list(e.out,0)&&list(e.in,0):e.kind==='substitution'&&list(e.players,0)&&list(e.out,6)&&list(e.in,6)&&e.out.length>0&&e.out.length===e.in.length;
@@ -107,7 +107,9 @@ export default {
     if(path.startsWith('/api/obs/'))return await obsControl(request,env,path,user);
     if(path==='/api/emision-youtube')return json({error:'La emisión directa está desactivada. Usa OBS.'},410);
     const headers=new Headers(request.headers);headers.set('oai-authenticated-user-id','standalone-owner');headers.delete('oai-authenticated-user-email');
-    return await appWorker.fetch(new Request(request,{headers}),env);
+    const response=await appWorker.fetch(new Request(request,{headers}),env);
+    if(path==='/'||path==='/index.html'){const policy=response.headers.get('Content-Security-Policy');if(policy&&!policy.includes('frame-src'))response.headers.set('Content-Security-Policy',policy+"; frame-src 'self' https://www.youtube-nocookie.com");}
+    return response;
    }
    return await appWorker.fetch(request,env);
   }catch(error){console.error(JSON.stringify({event:'auth_request_failed',path,message:error.message}));return json({error:'No se pudo completar la solicitud. Vuelve a intentarlo.'},500)}
