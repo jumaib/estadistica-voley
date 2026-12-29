@@ -40,24 +40,71 @@ async function authAPI(request,env,path){
  if(!owner||email!==owner.email||!equalHash(hash,owner.password_hash))return authJSON({error:'Correo o contraseña incorrectos'},401);
  return authJSON({ok:true},200,await newSession(env));
 }
-// Standalone owner-only broadcast launch. Never embed the private link in an asset.
-ASSETS["/index.html"].content=ASSETS["/index.html"].content.replace('<div class="actions"><button id="whatsapp">','<div class="actions"><a href="/api/emision-youtube" target="_blank" rel="noopener noreferrer" aria-label="Emitir en YouTube (abre en otra pestaña)" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;min-height:44px;background:#b91c1c;color:white;border-radius:8px;font-weight:700;text-decoration:none">▶ Emitir en YouTube</a><button id="whatsapp">');
-function emissionRedirect(request,env,user){
- if(user!=='owner')return json({error:'Acceso no autorizado'},403);
- if(request.method!=='GET')return json({error:'Método no permitido'},405);
- let url;
- try{url=new URL(env.YOUTUBE_EMISSION_URL);if(url.origin!=='https://voley-emision-prueba.jumaib.workers.dev'||url.pathname!=='/'||url.search||url.username||url.password||!/^#acceso=[A-Za-z0-9_%.-]+$/.test(url.hash))throw Error('invalid')}catch{return json({error:'La emisión no está configurada'},503)}
- return new Response(null,{status:303,headers:{Location:url.href,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
+/* Owner-only OBS control. Public read endpoint requires read capability and never exposes the statistics DB. */
+const OBS_OWNER='owner';
+const OBS_TABLE='obs_overlay_state';
+const OBS_TOKEN=/^[a-f0-9]{64}$/;
+function obsJSON(data,status=200){const r=json(data,status);r.headers.set('Referrer-Policy','no-referrer');return r;}
+function obsValidData(d){
+ const label=v=>typeof v==='string'&&v.length>0&&v.length<=120&&v===v.trim();
+ const pair=(a,max)=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=max);
+ const player=p=>p&&Object.keys(p).every(k=>k==='number'||k==='name')&&typeof p.number==='string'&&/^\d{0,3}$/.test(p.number)&&typeof p.name==='string'&&p.name.length<=60&&(p.number||p.name);
+ const list=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(player);
+ if(!d||!Object.keys(d).every(k=>['home','away','points','sets','set','finished','event'].includes(k))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
+ if(d.event===null)return true;
+ const e=d.event;if(!e||!Object.keys(e).every(k=>['id','kind','at','players','out','in'].includes(k))||typeof e.id!=='string'||e.id.length!==36||!Number.isSafeInteger(e.at)||Math.abs(Date.now()-e.at)>600000)return false;
+ return e.kind==='presentation'?list(e.players,100)&&e.players.length>0&&list(e.out,0)&&list(e.in,0):e.kind==='substitution'&&list(e.players,0)&&list(e.out,6)&&list(e.in,6)&&e.out.length>0&&e.out.length===e.in.length;
 }
+async function obsGetConfig(env){
+ const candidate=hex(crypto.getRandomValues(new Uint8Array(32)));
+ await env.DB.prepare('INSERT OR IGNORE INTO obs_overlay_state (owner_id,token,controller,payload,updated_at) VALUES (?1,?2,\'\',NULL,0)').bind(OBS_OWNER,candidate).run();
+ return await env.DB.prepare('SELECT token FROM obs_overlay_state WHERE owner_id=?1').bind(OBS_OWNER).first();
+}
+async function obsControl(request,env,path,user){
+ if(user!=='owner')return obsJSON({error:'No autorizado'},403);
+ if(request.headers.get('Origin')!==new URL(request.url).origin||request.headers.get('X-SonFerrer-Request')!=='1'||!request.headers.get('Content-Type')?.startsWith('application/json'))return obsJSON({error:'Solicitud no permitida'},403);
+ if(path==='/api/obs/config'&&request.method==='POST'){const row=await obsGetConfig(env);return obsJSON({token:row.token});}
+ let input;try{input=await boundedJSON(request);}catch{return obsJSON({error:'Datos no válidos'},400);}
+ if(!input||typeof input!=='object')return obsJSON({error:'Datos no válidos'},400);
+ if(path==='/api/obs/activate'&&request.method==='POST'){
+  if(!obsValidData(input.data))return obsJSON({error:'Marcador no válido'},400);
+  const row=await obsGetConfig(env),controller=crypto.randomUUID();
+  await env.DB.prepare('UPDATE obs_overlay_state SET controller=?1,payload=?2,updated_at=?3 WHERE owner_id=?4').bind(controller,JSON.stringify(input.data),Date.now(),OBS_OWNER).run();
+  return obsJSON({token:row.token,controller});
+ }
+ if(path==='/api/obs/state'&&request.method==='PUT'){
+  if(typeof input.controller!=='string'||input.controller.length!==36||!obsValidData(input.data))return obsJSON({error:'Datos no válidos'},400);
+  const r=await env.DB.prepare('UPDATE obs_overlay_state SET payload=?1,updated_at=?2 WHERE owner_id=?3 AND controller=?4').bind(JSON.stringify(input.data),Date.now(),OBS_OWNER,input.controller).run();
+  return r.meta.changes?obsJSON({ok:true}):obsJSON({error:'Otro dispositivo controla OBS'},409);
+ }
+ if(path==='/api/obs/stop'&&request.method==='POST'){
+  if(typeof input.controller!=='string'||input.controller.length!==36)return obsJSON({error:'Datos no válidos'},400);
+  const r=await env.DB.prepare("UPDATE obs_overlay_state SET controller='',payload=NULL,updated_at=?1 WHERE owner_id=?2 AND controller=?3").bind(Date.now(),OBS_OWNER,input.controller).run();
+  return r.meta.changes?obsJSON({ok:true}):obsJSON({error:'Otro dispositivo controla OBS'},409);
+ }
+ return obsJSON({error:'No encontrado'},404);
+}
+async function obsRead(request,env){
+ if(request.method!=='GET')return obsJSON({error:'Método no permitido'},405);
+ const token=(request.headers.get('Authorization')||'').replace(/^Bearer /,'');
+ if(!OBS_TOKEN.test(token))return obsJSON({error:'Enlace OBS no válido'},401);
+ const row=await env.DB.prepare('SELECT payload,updated_at FROM obs_overlay_state WHERE owner_id=?1 AND token=?2').bind(OBS_OWNER,token).first();
+ if(!row)return obsJSON({error:'Enlace OBS no válido'},401);
+ return obsJSON({data:row.payload?JSON.parse(row.payload):null,updatedAt:row.updated_at});
+}
+
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
   try{
    if(path.startsWith('/auth/'))return await authAPI(request,env,path);
+   if(path==='/obs/state')return await obsRead(request,env);
+   if(path==='/obs'){if(!['GET','HEAD'].includes(request.method))return obsJSON({error:'Método no permitido'},405);return await appWorker.fetch(new Request(new URL('/obs-overlay.html',request.url),request),env);}
    if(path==='/'||path==='/index.html'||path.startsWith('/api/')){
     const user=await sessionOwner(request,env);
     if(!user){if(path.startsWith('/api/'))return json({error:'Tu sesión ha caducado. Inicia sesión con tu correo y contraseña.'},401);return new Response(LOGIN_HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'",'Referrer-Policy':'no-referrer'}})}
-    if(path==='/api/emision-youtube')return emissionRedirect(request,env,user);
+    if(path.startsWith('/api/obs/'))return await obsControl(request,env,path,user);
+    if(path==='/api/emision-youtube')return json({error:'La emisión directa está desactivada. Usa OBS.'},410);
     const headers=new Headers(request.headers);headers.set('oai-authenticated-user-id','standalone-owner');headers.delete('oai-authenticated-user-email');
     return await appWorker.fetch(new Request(request,{headers}),env);
    }
