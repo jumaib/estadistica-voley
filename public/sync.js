@@ -25,7 +25,7 @@ function mergeSnapshots(base,local,remote,keepBoth=false){
  }
  return{data:merged,conflict};
 }
-function applySnapshot(data){const id=current.id;db=normalizeMatches(clone(data.matches));teams=clone(data.teams);if(!db.length)db=[fresh()];current=db.find(m=>m.id===id)||db[0];history.length=0;refreshFinishedBaselines();writeLocal();draw()}
+function applySnapshot(data){const id=current.id;db=normalizeMatches(clone(data.matches));teams=clone(data.teams);current=db.find(m=>m.id===id)||emptyEditor();history.length=0;refreshFinishedBaselines();writeLocal();draw()}
 function queueCloudSave(){clearTimeout(cloudTimer);if(cloudConflict){cloudStatus('Conflicto: conserva ambas versiones','error');return}cloudStatus('Pendiente de guardar en Cloudflare','pending');cloudTimer=setTimeout(()=>void synchronize(),450)}
 window.queueCloudSave=queueCloudSave;
 window.queueFinalCloudSave=()=>{if(!cloudBusy&&!cloudConflict){clearTimeout(cloudTimer);void synchronize()}};
