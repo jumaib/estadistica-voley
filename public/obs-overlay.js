@@ -48,7 +48,7 @@
    const w=pose.w,h=pose.h,nx=mirrored?w-pose.nx:pose.nx;
    const transform=mirrored?'translate('+w+' 0) scale(-1 1)':'';
    const sz=Math.max(24,Math.round(h*.105));
-   figure.innerHTML='<svg class="introMascot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'" aria-hidden="true"><g transform="'+transform+'"><image href="data:image/webp;base64,'+pose.data+'" width="'+w+'" height="'+h+'" preserveAspectRatio="xMidYMid meet"/></g><text class="introJerseyNumber" x="'+nx+'" y="'+pose.ny+'" text-anchor="middle" font-family="Arial,sans-serif" font-size="'+sz+'" font-weight="900" fill="#ffe86a" stroke="#0a285d" stroke-width="1.2" paint-order="stroke"></text></svg>';
+   figure.innerHTML='<svg class="introMascot" xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" aria-hidden="true"><g transform="'+transform+'"><image href="data:image/webp;base64,'+pose.data+'" width="'+w+'" height="'+h+'" preserveAspectRatio="xMidYMid meet"/></g><text class="introJerseyNumber" x="'+nx+'" y="'+pose.ny+'" text-anchor="middle" font-family="Arial,sans-serif" font-size="'+sz+'" font-weight="900" fill="#ffe86a" stroke="#0a285d" stroke-width="1.2" paint-order="stroke"></text></svg>';
    figure.querySelector('.introJerseyNumber').textContent=String(p.number||'').slice(0,4);
    stage.append(figure);
    const footer=create('div','presentationFooter');
