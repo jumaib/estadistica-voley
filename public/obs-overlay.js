@@ -2,7 +2,9 @@
  const $=id=>document.getElementById(id);
  const token=new URLSearchParams(location.hash.slice(1)).get('token')||'';
  const demo=new URLSearchParams(location.search).get('demo')==='1';
- let state=null,updated=0,lastContact=0,pending=false,renderedEvent='',renderedSlot=-1;
+ const monitor=new URLSearchParams(location.search).get('monitor')==='1'&&!demo;
+ if(monitor){document.body.classList.add('monitor');$('monitorInfo').hidden=false;}
+ let state=null,updated=0,lastContact=0,pending=false,renderedEvent='',renderedSlot=-1,invalid=false;
  const create=(tag,cls,t)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(t!==undefined)x.textContent=t;return x;};
  function playerCard(p,label){
    const box=create('div','');if(label)box.append(create('div','subLabel '+(label==='SALE'?'out':'in'),label));
@@ -11,6 +13,7 @@
  function render(){
    const fresh=demo||Date.now()-lastContact<15000;
    $('score').hidden=!state;
+   if(monitor){const m=$('monitorInfo');m.textContent=invalid?'Enlace OBS no válido':!state?'Esperando a que se conecte un partido desde estadísticas':(!fresh||Date.now()-updated>22000?'Sin señal reciente · último marcador recibido':'Vista en directo del marcador y los gráficos OBS');}
    if(!state){$('notice').hidden=true;renderedEvent='';renderedSlot=-1;return;}
    $('score').classList.toggle('stale',!fresh||(!demo&&Date.now()-updated>22000));
    $('home').textContent=state.home;$('away').textContent=state.away;
@@ -31,7 +34,7 @@
  }
  async function poll(){
    if(pending||!/^[a-f0-9]{64}$/.test(token))return;pending=true;
-   try{const r=await fetch('/obs/state',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.status===401){state=null;return;}if(!r.ok)throw Error('offline');const d=await r.json();state=d.data;updated=d.updatedAt;lastContact=Date.now();}catch{}finally{pending=false;render();}
+   try{const r=await fetch('/obs/state',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.status===401){state=null;invalid=true;return;}if(!r.ok)throw Error('offline');const d=await r.json();invalid=false;state=d.data;updated=d.updatedAt;lastContact=Date.now();}catch{}finally{pending=false;render();}
  }
  if(demo){
    $('demoTools').hidden=false;document.body.style.background='linear-gradient(135deg,#7391b0,#c6a878)';state={home:'LORACAR CV SON FERRER',away:'EQUIPO RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null};
