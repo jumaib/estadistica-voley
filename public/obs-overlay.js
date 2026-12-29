@@ -11,7 +11,49 @@
    box.append(create('div','jersey',p.number||'–'));box.append(create('div','name',p.name||('Dorsal '+(p.number||'–'))));return box;
  }
  const highlightTitles={ace:['⚡','ACE · SAQUE DIRECTO'],kill:['🏐','REMATE GANADOR'],block:['✦','BLOQUEO PUNTO']};
- function renderHighlight(fresh){const box=$('highlight'),h=state?.highlight,t=highlightTitles[h?.kind];const visible=!!(h&&t&&fresh&&Date.now()-h.at>=-3000&&Date.now()-h.at<3500&&!(state.event?.kind==='presentation'&&Date.now()-state.event.at<state.event.players.length*4300));box.hidden=!visible;if(!visible){renderedHighlight='';return;}if(renderedHighlight===h.id)return;renderedHighlight=h.id;const banner=create('div','highlightBanner highlight-'+h.kind);banner.append(create('span','highlightIcon',t[0]),create('span','highlightTitle',t[1]));if(h.player?.number||h.player?.name)banner.append(create('span','highlightPlayer',[h.player.number?'#'+h.player.number:'',h.player.name||''].filter(Boolean).join(' · ')));box.replaceChildren(banner);}
+ // Lightweight original SVG player animation; no video, downloads, or personal images.
+ const moves={
+   ace:{
+     jump:'0 0;0 2;0 0;0 -8;0 -4;0 0;0 0',
+     front:['M75 53 Q89 64 105 53','M75 53 Q91 55 95 35','M75 53 Q91 44 89 27','M75 53 Q92 41 91 30','M75 53 Q84 66 94 73','M75 53 Q83 70 87 78','M75 53 Q89 64 105 53'],
+     hit:['M52 53 Q40 66 55 72','M52 53 Q31 42 46 27','M52 53 Q32 27 49 15','M52 53 Q62 22 91 13','M52 53 Q78 63 102 78','M52 53 Q43 67 62 77','M52 53 Q40 66 55 72'],
+     ball:'105 48;96 4;93 1;100 5;139 25;168 52;178 76'
+   },
+   kill:{
+     jump:'0 0;0 3;7 -13;9 -24;9 -20;5 -6;0 0',
+     front:['M75 53 Q93 57 99 40','M75 53 Q88 67 98 76','M75 53 Q91 39 100 19','M75 53 Q86 42 89 39','M75 53 Q79 67 90 76','M75 53 Q86 66 96 76','M75 53 Q93 57 99 40'],
+     hit:['M52 53 Q41 66 53 73','M52 53 Q38 65 23 73','M52 53 Q30 44 43 23','M52 53 Q51 22 87 26','M52 53 Q75 51 108 70','M52 53 Q45 69 60 79','M52 53 Q41 66 53 73'],
+     ball:'166 7;144 4;117 4;100 3;131 30;160 74;177 105'
+   },
+   block:{
+     jump:'0 0;0 4;3 -12;5 -23;5 -23;0 -4;0 0',
+     front:['M75 53 Q89 51 93 38','M75 53 Q87 59 92 52','M75 53 Q92 33 104 18','M75 53 Q96 30 110 24','M75 53 Q96 30 109 24','M75 53 Q86 49 94 42','M75 53 Q89 51 93 38'],
+     hit:['M52 53 Q63 41 69 29','M52 53 Q65 62 68 55','M52 53 Q64 32 78 18','M52 53 Q71 30 93 24','M52 53 Q71 30 93 24','M52 53 Q63 44 69 31','M52 53 Q63 41 69 29'],
+     ball:'174 29;151 10;127 1;119 0;144 5;165 39;177 83'
+   }
+ };
+ function playerMotion(kind){
+   const m=moves[kind],times='0;.18;.39;.51;.64;.83;1',duration='1.55s';
+   const anim=(attr,values,type='')=>'<animate'+type+' attributeName="'+attr+'" values="'+values+'" keyTimes="'+times+'" dur="'+duration+'" repeatCount="indefinite" calcMode="linear"/>';
+   const limb=(paths,color,w)=>'<path d="'+paths[0]+'" fill="none" stroke="'+color+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round">'+anim('d',paths.join(';'))+'</path>';
+   const transform=values=>'<animateTransform attributeName="transform" type="translate" values="'+values+'" keyTimes="'+times+'" dur="'+duration+'" repeatCount="indefinite" calcMode="linear"/>';
+   const shinLeft=['M56 77 Q47 90 44 108','M56 77 Q43 89 49 108','M56 77 Q45 94 50 106','M56 77 Q44 92 40 104','M56 77 Q43 91 44 108','M56 77 Q47 90 44 108','M56 77 Q47 90 44 108'];
+   const shinRight=['M69 77 Q80 91 85 108','M69 77 Q84 90 82 108','M69 77 Q84 93 89 102','M69 77 Q86 89 94 101','M69 77 Q87 91 89 107','M69 77 Q80 91 85 108','M69 77 Q80 91 85 108'];
+   const feetLeft='44 108;49 108;50 106;40 104;44 108;44 108;44 108',feetRight='85 108;82 108;89 102;94 101;89 107;85 108;85 108';
+   const shoe=values=>'<g transform="translate('+values.split(';')[0]+')">'+transform(values)+'<path d="M-5 -3 Q-2 -5 3 -2 L10 3 Q12 6 8 7 L-7 7 Q-9 5 -7 0Z" fill="#f3f5ff" stroke="#092449" stroke-width="1.5"/><path d="M-5 5 H9" stroke="#ffd83d" stroke-width="2"/></g>';
+   const net=kind==='block'?'<g stroke="#c0d3f0" stroke-width="1.1" opacity=".8"><path d="M121 22H176 M121 33H176 M121 44H176 M121 55H176 M121 66H176 M121 77H176 M130 22V77 M143 22V77 M156 22V77 M169 22V77"/><path d="M121 22V117" stroke="#ffd83d" stroke-width="4"/><path d="M121 22H176" stroke="#fff" stroke-width="3"/></g>':'';
+   const svg='<svg class="playerMotion" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 124" aria-hidden="true" focusable="false"><defs><linearGradient id="kit" x2="1" y2="1"><stop stop-color="#4f9bef"/><stop offset="1" stop-color="#1048a0"/></linearGradient><radialGradient id="courtGlow"><stop stop-color="#ffdf4c" stop-opacity=".22"/><stop offset="1" stop-color="#ffdf4c" stop-opacity="0"/></radialGradient></defs><ellipse cx="92" cy="70" rx="88" ry="50" fill="url(#courtGlow)"/><path d="M9 119H176" stroke="#e1edfd" stroke-opacity=".4" stroke-width="2"/><ellipse cx="66" cy="116" rx="31" ry="4" fill="#001027" opacity=".5"/>'+net+
+     '<g>'+transform(m.jump)+
+     limb(shinLeft,'#da9a71',10)+limb(shinRight,'#f3bf98',10)+shoe(feetLeft)+shoe(feetRight)+
+     '<path d="M48 72 H77 L73 87 L63 84 L51 87Z" fill="#111e3d" stroke="#071a39" stroke-width="1.5"/>'+
+     limb(m.hit,'#e1a17a',8)+
+     '<path d="M49 48 Q61 42 76 48 L84 57 L74 62 L75 77 H49 L47 61 L38 57Z" fill="url(#kit)" stroke="#0a2b67" stroke-width="2"/><path d="M48 72H75" stroke="#ffda3a" stroke-width="4"/><path d="M54 48L62 53 70 48" stroke="#ffda3a" stroke-width="2" fill="none"/>'+
+     '<g><path d="M48 29 Q29 23 29 42 Q30 48 22 52 Q39 57 43 43 L50 39Z" fill="#542d21" stroke="#321c1b" stroke-width="1.4"/><rect x="57" y="40" width="10" height="10" rx="4" fill="#e4a77b"/><circle cx="62" cy="30" r="16" fill="#f4c29d" stroke="#633729" stroke-width="1.5"/><path d="M46 30 Q43 11 61 11 Q78 11 79 24 L72 21 Q63 26 53 22 L50 33Z" fill="#543022"/><path d="M48 21Q59 7 72 16" stroke="#9e6843" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="68" cy="29" r="2" fill="#122745"/><circle cx="76" cy="29" r="1.7" fill="#122745"/><path d="M69 37 Q73 39 75 35" stroke="#9b4b42" stroke-width="1.6" fill="none" stroke-linecap="round"/><circle cx="50" cy="33" r="2.8" fill="#e7a980"/></g>'+
+     limb(m.front,'#f4c29d',8)+
+     '</g><g transform="translate('+m.ball.split(';')[0]+')">'+transform(m.ball)+'<g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur=".8s" repeatCount="indefinite"/><circle r="8" fill="#fffdf3" stroke="#11295d" stroke-width="1.1"/><path d="M-6 -5Q0 -7 7 1M-7 4Q-4 -1 0 -7M-2 7Q5 5 7 -1" stroke="#1758b6" stroke-width="2.5" fill="none"/><path d="M-6 -3Q0 -2 5 5" stroke="#ffcf31" stroke-width="2.6" fill="none"/></g></g></svg>';
+   const art=create('div','highlightArt');art.innerHTML=svg;return art;
+ }
+ function renderHighlight(fresh){const box=$('highlight'),h=state?.highlight,t=highlightTitles[h?.kind];const visible=!!(h&&t&&fresh&&Date.now()-h.at>=-3000&&Date.now()-h.at<3500&&!(state.event?.kind==='presentation'&&Date.now()-state.event.at<state.event.players.length*4300));box.hidden=!visible;if(!visible){renderedHighlight='';return;}if(renderedHighlight===h.id)return;renderedHighlight=h.id;const banner=create('div','highlightBanner highlight-'+h.kind);const copy=create('div','highlightCopy');copy.append(create('span','highlightTitle',t[1]));if(h.player?.number||h.player?.name)copy.append(create('span','highlightPlayer',[h.player.number?'#'+h.player.number:'',h.player.name||''].filter(Boolean).join(' · ')));banner.append(playerMotion(h.kind),copy);box.replaceChildren(banner);}
  function render(){
    const fresh=demo||Date.now()-lastContact<15000;
    $('score').hidden=!state;
