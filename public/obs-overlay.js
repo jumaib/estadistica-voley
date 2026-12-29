@@ -1,0 +1,44 @@
+(() => {
+ const $=id=>document.getElementById(id);
+ const token=new URLSearchParams(location.hash.slice(1)).get('token')||'';
+ const demo=new URLSearchParams(location.search).get('demo')==='1';
+ let state=null,updated=0,lastContact=0,pending=false,renderedEvent='',renderedSlot=-1;
+ const create=(tag,cls,t)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(t!==undefined)x.textContent=t;return x;};
+ function playerCard(p,label){
+   const box=create('div','');if(label)box.append(create('div','subLabel '+(label==='SALE'?'out':'in'),label));
+   box.append(create('div','jersey',p.number||'–'));box.append(create('div','name',p.name||('Dorsal '+(p.number||'–'))));return box;
+ }
+ function render(){
+   const fresh=demo||Date.now()-lastContact<15000;
+   $('score').hidden=!state;
+   if(!state){$('notice').hidden=true;renderedEvent='';renderedSlot=-1;return;}
+   $('score').classList.toggle('stale',!fresh||(!demo&&Date.now()-updated>22000));
+   $('home').textContent=state.home;$('away').textContent=state.away;
+   $('setLabel').textContent=state.finished?'FINAL':'SET '+state.set;
+   $('hs').textContent=state.sets[0];$('as').textContent=state.sets[1];$('hp').textContent=state.points[0];$('ap').textContent=state.points[1];
+   const e=state.event,elapsed=e?Math.max(0,Date.now()-e.at):0;
+   const slot=e?.kind==='presentation'?Math.floor(elapsed/4300):Math.floor(elapsed/3500);
+   const length=e?.kind==='presentation'?e.players.length:Math.max(e?.out?.length||0,e?.in?.length||0);
+   const visible=e&&fresh&&slot<length&&elapsed<Math.max(1,length)*(e.kind==='presentation'?4300:3500);
+   $('notice').hidden=!visible;
+   if(!visible){renderedEvent='';renderedSlot=-1;return;}
+   if(renderedEvent===e.id&&renderedSlot===slot)return;
+   renderedEvent=e.id;renderedSlot=slot;
+   const box=create('div','noticeBox');
+   if(e.kind==='presentation'){box.append(create('div','headline','PRESENTACIÓN DEL EQUIPO'));box.append(playerCard(e.players[slot]));}
+   else{box.append(create('div','headline','CAMBIO DE JUGADORAS'));const grid=create('div','subGrid');if(e.out[slot])grid.append(playerCard(e.out[slot],'SALE'));grid.append(create('span','arrow','➜'));if(e.in[slot])grid.append(playerCard(e.in[slot],'ENTRA'));box.append(grid);}
+   $('notice').replaceChildren(box);
+ }
+ async function poll(){
+   if(pending||!/^[a-f0-9]{64}$/.test(token))return;pending=true;
+   try{const r=await fetch('/obs/state',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.status===401){state=null;return;}if(!r.ok)throw Error('offline');const d=await r.json();state=d.data;updated=d.updatedAt;lastContact=Date.now();}catch{}finally{pending=false;render();}
+ }
+ if(demo){
+   $('demoTools').hidden=false;document.body.style.background='linear-gradient(135deg,#7391b0,#c6a878)';state={home:'LORACAR CV SON FERRER',away:'EQUIPO RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null};
+   const p={number:'3',name:'Valeria'},q={number:'5',name:'Paula'};
+   $('demoPoint').onclick=()=>{state.points[0]++;render();};
+   $('demoPresentation').onclick=()=>{state.event={id:crypto.randomUUID(),kind:'presentation',at:Date.now(),players:[p,q],out:[],in:[]};render();};
+   $('demoSub').onclick=()=>{state.event={id:crypto.randomUUID(),kind:'substitution',at:Date.now(),players:[],out:[p],in:[q]};render();};render();
+ }else{void poll();setInterval(poll,1000);}
+ setInterval(render,150);
+})();
