@@ -4,6 +4,12 @@
   const el=ui('obsPanel'); if(!el)return;
   let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,baseline=null,observed='',changedAt=0,presentationEnd=0;
   let labelsDirty=false,allowNames=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
+  let obsModeOpen=false,savedPanelOpen=false;
+  const modePanel=ui('matchPanel'),modeAnchor=ui('obsPanelAnchor'),modePane=ui('obsModePane'),modeControls=ui('obsModeControls'),modeFrame=ui('obsModeFrame');
+  function refreshModeFrame(force=false){if(!obsModeOpen||!modeFrame)return;const url=token?location.origin+'/obs?monitor=1#token='+token:'/api/obs/preview';if(force||modeFrame.getAttribute('src')!==url)modeFrame.setAttribute('src',url);}
+  function closeObsMode(){if(!obsModeOpen)return;obsModeOpen=false;modePanel.classList.remove('obs-mode-selected');modePane.hidden=true;modeFrame.setAttribute('src','about:blank');modeAnchor.after(el);el.open=savedPanelOpen;ui('obsStatsTab').setAttribute('aria-pressed','true');ui('obsModeTab').setAttribute('aria-pressed','false');}
+  function openObsMode(){if(obsModeOpen||!modePanel.classList.contains('match-focus'))return;obsModeOpen=true;savedPanelOpen=el.open;modeControls.append(el);el.open=true;modePanel.classList.add('obs-mode-selected');modePane.hidden=false;ui('obsStatsTab').setAttribute('aria-pressed','false');ui('obsModeTab').setAttribute('aria-pressed','true');refreshModeFrame();}
+  if(modePanel?.classList&&modeAnchor?.parentNode&&modePane&&modeControls&&modeFrame){ui('obsStatsTab').onclick=closeObsMode;ui('obsModeTab').onclick=openObsMode;ui('focusMatch').addEventListener('click',()=>{if(!modePanel.classList.contains('match-focus'))closeObsMode();});if(typeof MutationObserver!=='undefined')new MutationObserver(()=>{if(!modePanel.classList.contains('match-focus'))closeObsMode();}).observe(modePanel,{attributes:true,attributeFilter:['class']});}
   const say=s=>{ui('obsStatus').textContent=s};
   const text=(s,n=120)=>String(s??'').trim().slice(0,n);
   const official={'cadete azul':'LORACAR CV SON FERRER','cadete a':'LORACAR CV SON FERRER','infantil azul':'LORACAR CV SON FERRER','infantil a':'LORACAR CV SON FERRER'};
@@ -29,7 +35,7 @@
     const r=await fetch('/api/obs/'+path,{method,headers:{'Content-Type':'application/json','X-SonFerrer-Request':'1'},body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000)});
     if(!r.ok){const e=new Error('OBS '+r.status);e.code=r.status;throw e;}return await r.json();
   }
-  async function getLink(){if(!token){const x=await api('config','POST');token=x.token;}return location.origin+'/obs#token='+token;}
+  async function getLink(){if(!token){const x=await api('config','POST');token=x.token;refreshModeFrame(true);}return location.origin+'/obs#token='+token;}
   async function copyLink(){try{const url=await getLink();ui('obsLink').value=url;ui('obsLink').hidden=false;try{await navigator.clipboard.writeText(url);say('Enlace privado copiado. Pégalo en una fuente Navegador de OBS.');}catch{ui('obsLink').focus();ui('obsLink').select();say('Copia este enlace privado y pégalo en OBS.');}}catch{say('No se pudo obtener el enlace. Comprueba tu conexión.');}}
   function updateProgress(){
     const nodes=[ui('obsProgress'),ui('obsProgressPanel')].filter(Boolean);let message='';
@@ -60,7 +66,7 @@
     if(!controller&&!confirm('¿Mostrar este partido en el marcador OBS? No inicia ninguna emisión en YouTube.'))return;
     busy=true;const m=current;
     try{notice=null;presentationEnd=0;startedPresentationId='';sentEventId='';presentationResult='';const data=payload(m);const x=await api('activate','POST',{data});
-      token=x.token;controller=x.controller;matchId=m.id;activeLabels=[data.home,data.away];baseline=court(m);observed=JSON.stringify(baseline.ids);changedAt=Date.now();lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
+      token=x.token;refreshModeFrame(true);controller=x.controller;matchId=m.id;activeLabels=[data.home,data.away];baseline=court(m);observed=JSON.stringify(baseline.ids);changedAt=Date.now();lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
       say('Partido conectado al marcador de OBS.');buttons();
     }catch{say('No se pudo conectar. Reintenta con internet.');}finally{busy=false;}
   };
