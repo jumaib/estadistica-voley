@@ -53,7 +53,7 @@ function obsValidData(d){
  if(!d||!Object.keys(d).every(k=>['size','home','away','points','sets','set','finished','event'].includes(k))||(d.size!==undefined&&(!Number.isInteger(d.size)||d.size<60||d.size>120))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
  if(d.event===null)return true;
  const e=d.event;if(!e||!Object.keys(e).every(k=>['id','kind','at','players','out','in'].includes(k))||typeof e.id!=='string'||e.id.length!==36||!Number.isSafeInteger(e.at)||Math.abs(Date.now()-e.at)>600000)return false;
- return e.kind==='presentation'?list(e.players,100)&&e.players.length>0&&list(e.out,0)&&list(e.in,0):e.kind==='substitution'&&list(e.players,0)&&list(e.out,6)&&list(e.in,6)&&e.out.length>0&&e.out.length===e.in.length;
+ return e.kind==='presentation'?list(e.players,100)&&e.players.length>0&&list(e.out,0)&&list(e.in,0):['substitution','libero'].includes(e.kind)&&list(e.players,0)&&list(e.out,6)&&list(e.in,6)&&e.out.length>0&&e.out.length===e.in.length;
 }
 async function obsGetConfig(env){
  const candidate=hex(crypto.getRandomValues(new Uint8Array(32)));
