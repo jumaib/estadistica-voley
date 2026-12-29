@@ -50,7 +50,8 @@ function obsValidData(d){
  const pair=(a,max)=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=max);
  const player=p=>p&&Object.keys(p).every(k=>k==='number'||k==='name')&&typeof p.number==='string'&&/^\d{0,3}$/.test(p.number)&&typeof p.name==='string'&&p.name.length<=60&&(p.number||p.name);
  const list=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(player);
- if(!d||!Object.keys(d).every(k=>['size','home','away','points','sets','set','finished','event'].includes(k))||(d.size!==undefined&&(!Number.isInteger(d.size)||d.size<60||d.size>120))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
+ if(!d||!Object.keys(d).every(k=>['size','home','away','points','sets','set','finished','event','highlight'].includes(k))||(d.size!==undefined&&(!Number.isInteger(d.size)||d.size<60||d.size>120))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
+ if(d.highlight!==undefined&&d.highlight!==null){const h=d.highlight;if(!h||!Object.keys(h).every(k=>['id','kind','at','player'].includes(k))||typeof h.id!=='string'||h.id.length!==36||!['ace','kill','block'].includes(h.kind)||!Number.isSafeInteger(h.at)||Math.abs(Date.now()-h.at)>600000||(h.player!==null&&!player(h.player)))return false;}
  if(d.event===null)return true;
  const e=d.event;if(!e||!Object.keys(e).every(k=>['id','kind','at','players','out','in'].includes(k))||typeof e.id!=='string'||e.id.length!==36||!Number.isSafeInteger(e.at)||Math.abs(Date.now()-e.at)>600000)return false;
  return e.kind==='presentation'?list(e.players,100)&&e.players.length>0&&list(e.out,0)&&list(e.in,0):['substitution','libero'].includes(e.kind)&&list(e.players,0)&&list(e.out,6)&&list(e.in,6)&&e.out.length>0&&e.out.length===e.in.length;
