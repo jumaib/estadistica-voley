@@ -17,4 +17,24 @@
 .highlightStage .highlight-block .highlightCopy{background:linear-gradient(115deg,#102c57f5,#0b604afa)}
 @media(max-width:750px){.highlightStage{top:48%;width:min(84vw,480px)}.highlightStage .playerMotion{max-height:40vh}.highlightStage .highlightCopy{padding:9px 14px}}
 .monitor .highlightStage{width:min(78vw,620px);top:54%}.monitor .highlightStage .playerMotion{max-height:43vh}
-</style><body><div class="monitorInfo" id="monitorInfo" hidden>Esperando marcador OBS…</div><div class="score" id="score" hidden><div class="scorebar"><span id="setLabel">SET 1</span><span>SETS · PUNTOS</span></div><div class="row"><span class="team" id="home"></span><span class="sets" id="hs"></span><span class="points" id="hp"></span></div><div class="row rival"><span class="team" id="away"></span><span class="sets" id="as"></span><span class="points" id="ap"></span></div></div><div id="highlight" class="highlightStage" hidden></div><div class="notice" id="notice" hidden></div><div class="demoTools" id="demoTools" hidden>PRUEBA <button id="demoPoint">+ Punto</button><button id="demoPresentation">Presentación</button><button id="demoSub">Cambio</button><button id="demoAce">Ace</button><button id="demoKill">Remate</button><button id="demoBlock">Bloqueo</button></div><script src="/obs-overlay.js?v=20261230-munecas-3d"></script></body></html>
+
+/* Team introductions: the scoreboard stays readable and every mascot has its own entrance. */
+.notice.presentationActive{top:50%;bottom:auto;left:50%;transform:translate(-50%,-50%);width:min(43vw,670px);max-width:92vw;z-index:4;filter:drop-shadow(0 10px 24px #0008)}
+.presentationBox{width:100%;text-align:center;display:grid;grid-template-columns:1fr;gap:4px;animation:introAppear .36s ease both}
+.presentationHeader{background:linear-gradient(100deg,#071d48f3,#134aa2f0);border:2px solid #ffdc36;border-radius:12px;padding:8px 12px;box-shadow:0 6px 20px #0006}
+.presentationEyebrow{font-weight:900;color:#ffe266;font-size:clamp(12px,1.15vw,22px);letter-spacing:1.2px}
+.presentationTeam{color:#fff;font-size:clamp(13px,1.5vw,27px);font-weight:900;line-height:1.14;margin-top:3px;overflow-wrap:anywhere}
+.presentationStage{position:relative;display:grid;place-items:center;min-height:0;height:min(46vh,490px);background:radial-gradient(ellipse at 50% 45%,#1c53a8b8,#081b446b 42%,#071a3900 72%);overflow:visible}
+.presentationFigure{height:100%;width:100%;display:grid;place-items:center;filter:drop-shadow(0 9px 10px #0006);will-change:transform,opacity}
+.presentationFigure.poseLeft{animation:poseLeft 4.3s ease both}.presentationFigure.poseRight{animation:poseRight 4.3s ease both}
+.introMascot{height:100%;width:auto;max-width:100%;display:block}
+.presentationFooter{display:flex;align-items:center;gap:10px;border:2px solid #ffdc36;border-radius:12px;background:linear-gradient(110deg,#081e47f5,#123d8bf0);padding:11px 16px;box-shadow:0 6px 20px #0007}
+.presentationDorsal{font-size:clamp(23px,3vw,56px);font-weight:900;color:#ffe13f;flex:none;line-height:1}.presentationDorsal:empty{display:none}
+.presentationName{font-weight:900;flex:1;min-width:0;font-size:clamp(20px,3vw,48px);text-transform:uppercase;overflow-wrap:anywhere;line-height:1.08}
+.presentationCount{font-size:clamp(11px,1vw,18px);font-weight:900;white-space:nowrap;color:#c7ddff;flex:none}
+@keyframes introAppear{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes poseLeft{0%{transform:translateX(-22%) scale(.86);opacity:0}14%{transform:translateX(0) scale(1);opacity:1}78%{transform:translateY(-5px) scale(1.035);opacity:1}100%{transform:translateX(6%) scale(1);opacity:0}}
+@keyframes poseRight{0%{transform:translateX(22%) scale(.86);opacity:0}14%{transform:translateX(0) scale(1);opacity:1}78%{transform:translateY(-5px) scale(1.035);opacity:1}100%{transform:translateX(-6%) scale(1);opacity:0}}
+@media(max-width:750px){.notice.presentationActive{width:min(82vw,460px)}.presentationStage{height:min(40vh,390px)}.presentationFooter{padding:9px 10px;gap:7px}.presentationHeader{padding:7px 10px}}
+.monitor .notice.presentationActive{top:51%;bottom:auto;width:min(78vw,620px)}.monitor .presentationStage{height:min(40vh,400px)}
+</style><body><div class="monitorInfo" id="monitorInfo" hidden>Esperando marcador OBS…</div><div class="score" id="score" hidden><div class="scorebar"><span id="setLabel">SET 1</span><span>SETS · PUNTOS</span></div><div class="row"><span class="team" id="home"></span><span class="sets" id="hs"></span><span class="points" id="hp"></span></div><div class="row rival"><span class="team" id="away"></span><span class="sets" id="as"></span><span class="points" id="ap"></span></div></div><div id="highlight" class="highlightStage" hidden></div><div class="notice" id="notice" hidden></div><div class="demoTools" id="demoTools" hidden>PRUEBA <button id="demoPoint">+ Punto</button><button id="demoPresentation">Presentación</button><button id="demoSub">Cambio</button><button id="demoAce">Ace</button><button id="demoKill">Remate</button><button id="demoBlock">Bloqueo</button></div><script src="/obs-overlay.js?v=20261230-presentacion-3d"></script></body></html>
