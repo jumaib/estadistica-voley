@@ -2,8 +2,12 @@
 (() => {
   const ui=id=>document.getElementById(id);
   const el=ui('obsPanel'); if(!el)return;
-  let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,presentationEnd=0,seenCourtEvents=new Set(),swapQueue=[],visibleSwapKey='';
+  let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,presentationEnd=0,seenCourtEvents=new Set(),swapQueue=[],visibleSwapKey='',highlight=null;
   let labelsDirty=false,allowNames=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
+  const animationInputs={ace:'obsAnimAce',kill:'obsAnimKill',block:'obsAnimBlock'},animationEnabled={ace:true,kill:true,block:true};
+  try{const saved=JSON.parse(localStorage.getItem('sonferrer-obs-animations'));for(const k of Object.keys(animationInputs))if(typeof saved?.[k]==='boolean')animationEnabled[k]=saved[k];}catch{}
+  for(const [kind,id] of Object.entries(animationInputs)){const input=ui(id);if(!input)continue;input.checked=animationEnabled[kind];input.onchange=()=>{animationEnabled[kind]=input.checked;try{localStorage.setItem('sonferrer-obs-animations',JSON.stringify(animationEnabled));}catch{}if(!input.checked&&highlight?.kind===kind)highlight=null;};}
+  if(typeof window!=='undefined'){window.obsRecordHighlight=(id,kind,player)=>{if(!controller||matchId!==id||!animationEnabled[kind]||!Object.hasOwn(animationInputs,kind))return;const p=displayPlayer(player);highlight={id:crypto.randomUUID(),kind,at:Date.now(),player:p.number||p.name?p:null};};window.obsCancelHighlight=id=>{if(id===matchId)highlight=null;};}
   let obsModeOpen=false,savedPanelOpen=false,realVideoOpen=false,scoreSize=75;
   try{const saved=Number(localStorage.getItem('sonferrer-obs-size'));if(saved>=60&&saved<=120)scoreSize=Math.round(saved/5)*5;}catch{}
   if(ui('obsSize')){ui('obsSize').value=String(scoreSize);ui('obsSizeValue').textContent=scoreSize+' %';ui('obsSize').oninput=()=>{scoreSize=Math.max(60,Math.min(120,Math.round(Number(ui('obsSize').value)/5)*5));ui('obsSizeValue').textContent=scoreSize+' %';try{localStorage.setItem('sonferrer-obs-size',String(scoreSize));}catch{}};}
@@ -28,7 +32,7 @@
   function payload(m){
     const active=Math.max(0,Math.min(m.bestOf===3?2:4,+m.activeSet||0));
     const s=m.sets[active]||[0,0], wins=result();
-    return {size:scoreSize,home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice};
+    return {size:scoreSize,home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice,highlight};
   }
   function displayPlayer(p){
     const number=/^\d{1,3}$/.test(String(p?.number??''))?String(p.number):'';
@@ -63,7 +67,7 @@
   ui('obsHome').oninput=ui('obsAway').oninput=()=>{labelsDirty=true;if(controller&&current.id===matchId)activeLabels=[ui('obsHome').value,ui('obsAway').value];try{localStorage.setItem('sonferrer-obs-labels:'+current.id,JSON.stringify([ui('obsHome').value,ui('obsAway').value]));}catch{}};
   ui('obsNames').onchange=()=>{
     if(ui('obsNames').checked&&!confirm('¿Confirmas que tienes autorización para mostrar los nombres de las jugadoras en la retransmisión?')){ui('obsNames').checked=false;return;}
-    allowNames=ui('obsNames').checked;notice=null;presentationEnd=0;
+    allowNames=ui('obsNames').checked;notice=null;highlight=null;presentationEnd=0;
     visibleSwapKey='';
   };
   ui('obsCopy').onclick=copyLink;
@@ -73,7 +77,7 @@
     if(controller&&matchId!==current.id&&!confirm('¿Cambiar el partido que se muestra en OBS?'))return;
     if(!controller&&!confirm('¿Mostrar este partido en el marcador OBS? No inicia ninguna emisión en YouTube.'))return;
     busy=true;const m=current;
-    try{notice=null;presentationEnd=0;startedPresentationId='';sentEventId='';presentationResult='';const data=payload(m);const x=await api('activate','POST',{data});
+    try{notice=null;highlight=null;presentationEnd=0;startedPresentationId='';sentEventId='';presentationResult='';const data=payload(m);const x=await api('activate','POST',{data});
       token=x.token;refreshModeFrame(true);controller=x.controller;matchId=m.id;activeLabels=[data.home,data.away];seenCourtEvents=new Set(confirmedEvents(m).map(courtEventKey));swapQueue=[];visibleSwapKey='';lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
       say('Partido conectado al marcador de OBS.');buttons();
     }catch{say('No se pudo conectar. Reintenta con internet.');}finally{busy=false;}
@@ -86,7 +90,7 @@
   ui('obsCancelPresentation').onclick=()=>{notice=null;visibleSwapKey='';presentationEnd=0;startedPresentationId='';presentationResult='Presentación ocultada.';lastSent='';say('Presentación ocultada.');updateProgress();};
   ui('obsStop').onclick=async()=>{
     if(!controller||busy)return;busy=true;
-    try{await api('stop','POST',{controller});controller='';matchId='';activeLabels=null;notice=null;seenCourtEvents.clear();swapQueue=[];visibleSwapKey='';presentationEnd=0;lastSent='';say('Marcador desconectado. No afecta al directo ni a los informes.');buttons();}catch(e){if(e.code===409){controller='';matchId='';buttons();say('El marcador se controla desde otro dispositivo.');}else say('Sin conexión. No se pudo ocultar el marcador.');}finally{busy=false;}
+    try{await api('stop','POST',{controller});controller='';matchId='';activeLabels=null;notice=null;highlight=null;seenCourtEvents.clear();swapQueue=[];visibleSwapKey='';presentationEnd=0;lastSent='';say('Marcador desconectado. No afecta al directo ni a los informes.');buttons();}catch(e){if(e.code===409){controller='';matchId='';buttons();say('El marcador se controla desde otro dispositivo.');}else say('Sin conexión. No se pudo ocultar el marcador.');}finally{busy=false;}
   };
   let shownId='';
   async function tick(){
@@ -95,7 +99,7 @@
     if(shownId!==current.id){if(realVideoOpen)backToGraphics();shownId=current.id;restoreVideoLink();labelsDirty=false;refreshFields();buttons();}
     if(!controller||busy)return;
     if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
-    let now=Date.now();const confirmed=confirmedEvents(current),keys=new Set(confirmed.map(courtEventKey));
+    let now=Date.now();if(highlight&&now-highlight.at>=3500)highlight=null;const confirmed=confirmedEvents(current),keys=new Set(confirmed.map(courtEventKey));
     swapQueue=swapQueue.filter(e=>keys.has(courtEventKey(e))&&now-Date.parse(e.at)<30000);
     if(visibleSwapKey&&!keys.has(visibleSwapKey)){notice=null;visibleSwapKey='';}
     for(const entry of confirmed){const k=courtEventKey(entry);if(seenCourtEvents.has(k))continue;seenCourtEvents.add(k);const age=now-Date.parse(entry.at);if(age>=-3000&&age<15000)swapQueue.push(entry);}
@@ -110,7 +114,7 @@
     if(serialized===lastSent&&now-lastAck<9000)return;
     busy=true;
     try{await api('state','PUT',{controller,data});lastAck=Date.now();lastSent=serialized;if(data.event?.kind==='presentation')sentEventId=data.event.id;updateProgress();say(notice?.kind==='presentation'?'Presentación en OBS.':'Marcador OBS sincronizado.');}
-    catch(e){if(e.code===409){controller='';matchId='';notice=null;buttons();say('Otro dispositivo ha tomado el control de OBS.');}else say('OBS sin conexión. Reintentando…');}finally{busy=false;}
+    catch(e){if(e.code===409){controller='';matchId='';notice=null;highlight=null;buttons();say('Otro dispositivo ha tomado el control de OBS.');}else say('OBS sin conexión. Reintentando…');}finally{busy=false;}
   }
   refreshFields();buttons();setInterval(()=>{try{void tick().catch(()=>say('Reintentando sincronización de OBS…'));}catch{}},450);
 })();
