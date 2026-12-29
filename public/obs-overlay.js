@@ -15,7 +15,7 @@
    $('score').hidden=!state;
    if(monitor){const m=$('monitorInfo');m.textContent=invalid?'Enlace OBS no válido':!state?'Esperando a que se conecte un partido desde estadísticas':(!fresh||Date.now()-updated>22000?'Sin señal reciente · último marcador recibido':'Vista en directo del marcador y los gráficos OBS');}
    if(!state){$('notice').hidden=true;renderedEvent='';renderedSlot=-1;return;}
-   $('score').classList.toggle('stale',!fresh||(!demo&&Date.now()-updated>22000));
+   $('score').classList.toggle('stale',!fresh||(!demo&&Date.now()-updated>22000));const size=Number.isInteger(state.size)&&state.size>=60&&state.size<=120?state.size:75;$('score').style.transformOrigin='top left';$('score').style.transform='scale('+(size/100)+')';
    $('home').textContent=state.home;$('away').textContent=state.away;
    $('setLabel').textContent=state.finished?'FINAL':'SET '+state.set;
    $('hs').textContent=state.sets[0];$('as').textContent=state.sets[1];$('hp').textContent=state.points[0];$('ap').textContent=state.points[1];
