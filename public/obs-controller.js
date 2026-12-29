@@ -3,7 +3,7 @@
   const ui=id=>document.getElementById(id);
   const el=ui('obsPanel'); if(!el)return;
   let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,baseline=null,observed='',changedAt=0,presentationEnd=0;
-  let labelsDirty=false,allowNames=false,activeLabels=null;
+  let labelsDirty=false,allowNames=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
   const say=s=>{ui('obsStatus').textContent=s};
   const text=(s,n=120)=>String(s??'').trim().slice(0,n);
   const official={'cadete azul':'LORACAR CV SON FERRER','cadete a':'LORACAR CV SON FERRER','infantil azul':'LORACAR CV SON FERRER','infantil a':'LORACAR CV SON FERRER'};
@@ -31,6 +31,15 @@
   }
   async function getLink(){if(!token){const x=await api('config','POST');token=x.token;}return location.origin+'/obs#token='+token;}
   async function copyLink(){try{const url=await getLink();ui('obsLink').value=url;ui('obsLink').hidden=false;try{await navigator.clipboard.writeText(url);say('Enlace privado copiado. Pégalo en una fuente Navegador de OBS.');}catch{ui('obsLink').focus();ui('obsLink').select();say('Copia este enlace privado y pégalo en OBS.');}}catch{say('No se pudo obtener el enlace. Comprueba tu conexión.');}}
+  function updateProgress(){
+    const nodes=[ui('obsProgress'),ui('obsProgressPanel')].filter(Boolean);let message='';
+    if(controller&&current.id===matchId){
+      if(notice?.kind==='presentation'&&Date.now()<presentationEnd){const index=Math.min(notice.players.length-1,Math.floor(Math.max(0,Date.now()-notice.at)/4300)),p=notice.players[index],left=Math.ceil((presentationEnd-Date.now())/1000);message=(sentEventId===notice.id?'Presentando':'Enviando presentación')+' · '+(index+1)+'/'+notice.players.length+' · '+(p.name||'Dorsal '+(p.number||'–'))+' · quedan '+left+' s';}
+      else if(startedPresentationId&&Date.now()>=presentationEnd&&!presentationResult){presentationResult=sentEventId===startedPresentationId?'✓ Presentación terminada':'Presentación sin confirmar; comprueba la conexión.';}
+      if(!message)message=presentationResult;
+    }
+    for(const node of nodes){node.hidden=!message;if(node.textContent!==message)node.textContent=message;}
+  }
   function buttons(){
     const active=!!controller&&current.id===matchId;
     ui('obsPresent').disabled=!active||!current.players.length;
@@ -50,7 +59,7 @@
     if(controller&&matchId!==current.id&&!confirm('¿Cambiar el partido que se muestra en OBS?'))return;
     if(!controller&&!confirm('¿Mostrar este partido en el marcador OBS? No inicia ninguna emisión en YouTube.'))return;
     busy=true;const m=current;
-    try{notice=null;presentationEnd=0;const data=payload(m);const x=await api('activate','POST',{data});
+    try{notice=null;presentationEnd=0;startedPresentationId='';sentEventId='';presentationResult='';const data=payload(m);const x=await api('activate','POST',{data});
       token=x.token;controller=x.controller;matchId=m.id;activeLabels=[data.home,data.away];baseline=court(m);observed=JSON.stringify(baseline.ids);changedAt=Date.now();lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
       say('Partido conectado al marcador de OBS.');buttons();
     }catch{say('No se pudo conectar. Reintenta con internet.');}finally{busy=false;}
@@ -58,9 +67,9 @@
   ui('obsPresent').onclick=()=>{
     if(!controller||matchId!==current.id)return;
     const players=roster(current);if(!players.length){say('No hay dorsales que presentar.');return;}
-    notice=event('presentation',players.slice(0,100));presentationEnd=Date.now()+players.length*4300;say('Presentación del equipo preparada.');lastSent='';
+    notice=event('presentation',players.slice(0,100));presentationEnd=notice.at+notice.players.length*4300;startedPresentationId=notice.id;sentEventId='';presentationResult='';say('Presentación del equipo preparada.');lastSent='';updateProgress();
   };
-  ui('obsCancelPresentation').onclick=()=>{notice=null;presentationEnd=0;lastSent='';say('Presentación ocultada.');};
+  ui('obsCancelPresentation').onclick=()=>{notice=null;presentationEnd=0;startedPresentationId='';presentationResult='Presentación ocultada.';lastSent='';say('Presentación ocultada.');updateProgress();};
   ui('obsStop').onclick=async()=>{
     if(!controller||busy)return;busy=true;
     try{await api('stop','POST',{controller});controller='';matchId='';activeLabels=null;notice=null;baseline=null;presentationEnd=0;lastSent='';say('Marcador desconectado. No afecta al directo ni a los informes.');buttons();}catch(e){if(e.code===409){controller='';matchId='';buttons();say('El marcador se controla desde otro dispositivo.');}else say('Sin conexión. No se pudo ocultar el marcador.');}finally{busy=false;}
@@ -68,6 +77,7 @@
   let shownId='';
   async function tick(){
     if(typeof current==='undefined')return;
+    updateProgress();
     if(shownId!==current.id){shownId=current.id;labelsDirty=false;refreshFields();buttons();}
     if(!controller||busy)return;
     if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
@@ -88,7 +98,7 @@
     const data=payload(current),serialized=JSON.stringify(data);
     if(serialized===lastSent&&now-lastAck<9000)return;
     busy=true;
-    try{await api('state','PUT',{controller,data});lastAck=Date.now();lastSent=serialized;say(notice?.kind==='presentation'?'Presentación en OBS.':'Marcador OBS sincronizado.');}
+    try{await api('state','PUT',{controller,data});lastAck=Date.now();lastSent=serialized;if(data.event?.kind==='presentation')sentEventId=data.event.id;updateProgress();say(notice?.kind==='presentation'?'Presentación en OBS.':'Marcador OBS sincronizado.');}
     catch(e){if(e.code===409){controller='';matchId='';notice=null;buttons();say('Otro dispositivo ha tomado el control de OBS.');}else say('OBS sin conexión. Reintentando…');}finally{busy=false;}
   }
   refreshFields();buttons();setInterval(()=>{try{void tick().catch(()=>say('Reintentando sincronización de OBS…'));}catch{}},450);
