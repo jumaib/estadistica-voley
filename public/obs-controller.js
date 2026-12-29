@@ -4,12 +4,18 @@
   const el=ui('obsPanel'); if(!el)return;
   let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,baseline=null,observed='',changedAt=0,presentationEnd=0;
   let labelsDirty=false,allowNames=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
-  let obsModeOpen=false,savedPanelOpen=false;
+  let obsModeOpen=false,savedPanelOpen=false,realVideoOpen=false,scoreSize=75;
+  try{const saved=Number(localStorage.getItem('sonferrer-obs-size'));if(saved>=60&&saved<=120)scoreSize=Math.round(saved/5)*5;}catch{}
+  if(ui('obsSize')){ui('obsSize').value=String(scoreSize);ui('obsSizeValue').textContent=scoreSize+' %';ui('obsSize').oninput=()=>{scoreSize=Math.max(60,Math.min(120,Math.round(Number(ui('obsSize').value)/5)*5));ui('obsSizeValue').textContent=scoreSize+' %';try{localStorage.setItem('sonferrer-obs-size',String(scoreSize));}catch{}};}
   const modePanel=ui('matchPanel'),modeAnchor=ui('obsPanelAnchor'),modePane=ui('obsModePane'),modeControls=ui('obsModeControls'),modeFrame=ui('obsModeFrame');
-  function refreshModeFrame(force=false){if(!obsModeOpen||!modeFrame)return;const url=token?location.origin+'/obs?monitor=1#token='+token:'/api/obs/preview';if(force||modeFrame.getAttribute('src')!==url)modeFrame.setAttribute('src',url);}
-  function closeObsMode(){if(!obsModeOpen)return;obsModeOpen=false;modePanel.classList.remove('obs-mode-selected');modePane.hidden=true;modeFrame.setAttribute('src','about:blank');modeAnchor.after(el);el.open=savedPanelOpen;ui('obsStatsTab').setAttribute('aria-pressed','true');ui('obsModeTab').setAttribute('aria-pressed','false');}
-  function openObsMode(){if(obsModeOpen||!modePanel.classList.contains('match-focus'))return;obsModeOpen=true;savedPanelOpen=el.open;modeControls.append(el);el.open=true;modePanel.classList.add('obs-mode-selected');modePane.hidden=false;ui('obsStatsTab').setAttribute('aria-pressed','false');ui('obsModeTab').setAttribute('aria-pressed','true');refreshModeFrame();}
-  if(modePanel?.classList&&modeAnchor?.parentNode&&modePane&&modeControls&&modeFrame){ui('obsStatsTab').onclick=closeObsMode;ui('obsModeTab').onclick=openObsMode;ui('focusMatch').addEventListener('click',()=>{if(!modePanel.classList.contains('match-focus'))closeObsMode();});if(typeof MutationObserver!=='undefined')new MutationObserver(()=>{if(!modePanel.classList.contains('match-focus'))closeObsMode();}).observe(modePanel,{attributes:true,attributeFilter:['class']});}
+  function refreshModeFrame(force=false){if(!obsModeOpen||!modeFrame||realVideoOpen)return;modeFrame.setAttribute('referrerpolicy','no-referrer');modeFrame.setAttribute('title','Vista actual del marcador OBS');modeFrame.removeAttribute('allow');modeFrame.removeAttribute('allowfullscreen');const url=token?location.origin+'/obs?monitor=1#token='+token:'/api/obs/preview';if(force||modeFrame.getAttribute('src')!==url)modeFrame.setAttribute('src',url);}
+  function closeObsMode(){if(!obsModeOpen)return;obsModeOpen=false;realVideoOpen=false;if(ui('obsBackPreview'))ui('obsBackPreview').hidden=true;modePanel.classList.remove('obs-mode-selected');modePane.hidden=true;modeFrame.setAttribute('src','about:blank');modeAnchor.after(el);el.open=savedPanelOpen;ui('obsStatsTab').setAttribute('aria-pressed','true');ui('obsModeTab').setAttribute('aria-pressed','false');}
+  function openObsMode(){if(obsModeOpen||!modePanel.classList.contains('match-focus'))return;obsModeOpen=true;realVideoOpen=false;ui('obsVideoStatus').textContent='Vista de los gráficos OBS. Abre el vídeo solo si lo necesitas.';savedPanelOpen=el.open;modeControls.append(el);el.open=true;modePanel.classList.add('obs-mode-selected');modePane.hidden=false;ui('obsStatsTab').setAttribute('aria-pressed','false');ui('obsModeTab').setAttribute('aria-pressed','true');refreshModeFrame();}
+  function videoId(value){const s=String(value||'').trim();if(/^[A-Za-z0-9_-]{11}$/.test(s))return s;try{const u=new URL(s);if(u.protocol!=='https:'||u.username||u.password)return '';const host=u.hostname.toLowerCase(),parts=u.pathname.split('/').filter(Boolean);let id='';if(host==='youtu.be')id=parts[0];else if(['youtube.com','www.youtube.com','m.youtube.com'].includes(host)){if(u.pathname==='/watch')id=u.searchParams.get('v');else if(['live','embed','shorts'].includes(parts[0]))id=parts[1];}else if(host==='studio.youtube.com'&&parts[0]==='video')id=parts[1];return /^[A-Za-z0-9_-]{11}$/.test(id||'')?id:'';}catch{return '';}}
+  function restoreVideoLink(){const field=ui('obsVideoLink');if(!field)return;try{field.value=sessionStorage.getItem('sonferrer-obs-video-'+current.id)||'';}catch{field.value='';}ui('obsOpenVideo').hidden=true;}
+  function backToGraphics(){realVideoOpen=false;ui('obsBackPreview').hidden=true;ui('obsVideoStatus').textContent='Vista de los gráficos OBS. Puedes abrir el vídeo real cuando quieras.';refreshModeFrame(true);}
+  function watchVideo(){if(!obsModeOpen)return;const id=videoId(ui('obsVideoLink').value);if(!id){ui('obsVideoStatus').textContent='Pega un enlace de YouTube válido, del directo concreto.';return;}try{sessionStorage.setItem('sonferrer-obs-video-'+current.id,'https://www.youtube.com/watch?v='+id);}catch{}realVideoOpen=true;modeFrame.setAttribute('title','Retransmisión real de YouTube');modeFrame.setAttribute('referrerpolicy','strict-origin-when-cross-origin');modeFrame.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');modeFrame.setAttribute('allowfullscreen','');modeFrame.setAttribute('src','https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&mute=1&playsinline=1&rel=0');ui('obsBackPreview').hidden=false;ui('obsOpenVideo').href='https://www.youtube.com/watch?v='+id;ui('obsOpenVideo').hidden=false;ui('obsVideoStatus').textContent='Retransmisión real de YouTube (con retardo). Si no admite reproducción integrada, ábrela en YouTube.';}
+  if(modePanel?.classList&&modeAnchor?.parentNode&&modePane&&modeControls&&modeFrame){ui('obsWatchVideo').onclick=watchVideo;ui('obsBackPreview').onclick=backToGraphics;restoreVideoLink();ui('obsStatsTab').onclick=closeObsMode;ui('obsModeTab').onclick=openObsMode;ui('focusMatch').addEventListener('click',()=>{if(!modePanel.classList.contains('match-focus'))closeObsMode();});if(typeof MutationObserver!=='undefined')new MutationObserver(()=>{if(!modePanel.classList.contains('match-focus'))closeObsMode();}).observe(modePanel,{attributes:true,attributeFilter:['class']});}
   const say=s=>{ui('obsStatus').textContent=s};
   const text=(s,n=120)=>String(s??'').trim().slice(0,n);
   const official={'cadete azul':'LORACAR CV SON FERRER','cadete a':'LORACAR CV SON FERRER','infantil azul':'LORACAR CV SON FERRER','infantil a':'LORACAR CV SON FERRER'};
@@ -21,7 +27,7 @@
   function payload(m){
     const active=Math.max(0,Math.min(m.bestOf===3?2:4,+m.activeSet||0));
     const s=m.sets[active]||[0,0], wins=result();
-    return {home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice};
+    return {size:scoreSize,home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice};
   }
   function displayPlayer(p){
     const number=/^\d{1,3}$/.test(String(p?.number??''))?String(p.number):'';
@@ -84,7 +90,7 @@
   async function tick(){
     if(typeof current==='undefined')return;
     updateProgress();
-    if(shownId!==current.id){shownId=current.id;labelsDirty=false;refreshFields();buttons();}
+    if(shownId!==current.id){if(realVideoOpen)backToGraphics();shownId=current.id;restoreVideoLink();labelsDirty=false;refreshFields();buttons();}
     if(!controller||busy)return;
     if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
     let now=Date.now();const c=court(current),fingerprint=JSON.stringify(c.ids);
