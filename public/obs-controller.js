@@ -2,7 +2,7 @@
 (() => {
   const ui=id=>document.getElementById(id);
   const el=ui('obsPanel'); if(!el)return;
-  let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,baseline=null,observed='',changedAt=0,presentationEnd=0;
+  let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,presentationEnd=0,seenCourtEvents=new Set(),swapQueue=[],visibleSwapKey='';
   let labelsDirty=false,allowNames=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
   let obsModeOpen=false,savedPanelOpen=false,realVideoOpen=false,scoreSize=75;
   try{const saved=Number(localStorage.getItem('sonferrer-obs-size'));if(saved>=60&&saved<=120)scoreSize=Math.round(saved/5)*5;}catch{}
@@ -21,9 +21,10 @@
   const official={'cadete azul':'LORACAR CV SON FERRER','cadete a':'LORACAR CV SON FERRER','infantil azul':'LORACAR CV SON FERRER','infantil a':'LORACAR CV SON FERRER'};
   function defaults(){
     const category=text(current.category),key=category.toLowerCase().replace(/\s+/g,' ');
-    return [official[key]||(category?(/son\s*ferrer/i.test(category)?category.toUpperCase():'CV SON FERRER · '+category.toUpperCase()):'CV SON FERRER'),text(current.rival)||'EQUIPO RIVAL'];
+    return [official[key]||(category?(/son\s*ferrer/i.test(category)?category.toUpperCase():'CV SON FERRER · '+category.toUpperCase()):'CV SON FERRER'),text(current.rival).toLocaleUpperCase('es-ES')||'EQUIPO RIVAL'];
   }
-  function refreshFields(){if(labelsDirty)return;const [a,b]=controller&&current.id===matchId&&activeLabels?activeLabels:defaults();ui('obsHome').value=a;ui('obsAway').value=b;}
+  function savedLabels(){try{const v=JSON.parse(localStorage.getItem('sonferrer-obs-labels:'+current.id));if(Array.isArray(v)&&v.length===2&&v.every(s=>typeof s==='string'&&s.length<=120))return v;}catch{}return defaults();}
+  function refreshFields(){if(labelsDirty)return;const [a,b]=controller&&current.id===matchId&&activeLabels?activeLabels:savedLabels();ui('obsHome').value=a;ui('obsAway').value=b;}
   function payload(m){
     const active=Math.max(0,Math.min(m.bestOf===3?2:4,+m.activeSet||0));
     const s=m.sets[active]||[0,0], wins=result();
@@ -35,7 +36,8 @@
     return {number,name};
   }
   function roster(m){return m.players.filter(p=>p.name||String(p.number??'')!=='').map(displayPlayer).filter(p=>p.number!==''||p.name);}
-  function court(m){return {set:+m.activeSet||0,playing:m.status==='En juego'&&m.sets[m.activeSet||0]?.some(x=>+x>0),ids:[...(m.court||[])].sort(),players:Object.fromEntries(m.players.map(p=>[p.pid,displayPlayer(p)]))};}
+  function courtEventKey(e){return [e.kind,e.at,e.set,e.out?.pid,e.in?.pid].join('|');}
+  function confirmedEvents(m){return (m.courtEvents||[]).filter(e=>['substitution','libero'].includes(e.kind)&&e.out&&e.in);}
   function event(kind,players,out=[],incoming=[]){return {id:crypto.randomUUID(),kind,at:Date.now(),players,out,in:incoming};}
   async function api(path,method,body={}){
     const r=await fetch('/api/obs/'+path,{method,headers:{'Content-Type':'application/json','X-SonFerrer-Request':'1'},body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000)});
@@ -58,11 +60,11 @@
     ui('obsStop').disabled=!controller;ui('obsActivate').textContent=active?'Partido conectado ✓':'Usar partido abierto';
     ui('obsActivate').disabled=active;
   }
-  ui('obsHome').oninput=ui('obsAway').oninput=()=>{labelsDirty=true;if(controller&&current.id===matchId)activeLabels=[ui('obsHome').value,ui('obsAway').value];};
+  ui('obsHome').oninput=ui('obsAway').oninput=()=>{labelsDirty=true;if(controller&&current.id===matchId)activeLabels=[ui('obsHome').value,ui('obsAway').value];try{localStorage.setItem('sonferrer-obs-labels:'+current.id,JSON.stringify([ui('obsHome').value,ui('obsAway').value]));}catch{}};
   ui('obsNames').onchange=()=>{
     if(ui('obsNames').checked&&!confirm('¿Confirmas que tienes autorización para mostrar los nombres de las jugadoras en la retransmisión?')){ui('obsNames').checked=false;return;}
     allowNames=ui('obsNames').checked;notice=null;presentationEnd=0;
-    if(controller&&current.id===matchId)baseline=court(current);
+    visibleSwapKey='';
   };
   ui('obsCopy').onclick=copyLink;
   ui('obsActivate').onclick=async()=>{
@@ -72,19 +74,19 @@
     if(!controller&&!confirm('¿Mostrar este partido en el marcador OBS? No inicia ninguna emisión en YouTube.'))return;
     busy=true;const m=current;
     try{notice=null;presentationEnd=0;startedPresentationId='';sentEventId='';presentationResult='';const data=payload(m);const x=await api('activate','POST',{data});
-      token=x.token;refreshModeFrame(true);controller=x.controller;matchId=m.id;activeLabels=[data.home,data.away];baseline=court(m);observed=JSON.stringify(baseline.ids);changedAt=Date.now();lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
+      token=x.token;refreshModeFrame(true);controller=x.controller;matchId=m.id;activeLabels=[data.home,data.away];seenCourtEvents=new Set(confirmedEvents(m).map(courtEventKey));swapQueue=[];visibleSwapKey='';lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
       say('Partido conectado al marcador de OBS.');buttons();
     }catch{say('No se pudo conectar. Reintenta con internet.');}finally{busy=false;}
   };
   ui('obsPresent').onclick=()=>{
     if(!controller||matchId!==current.id)return;
     const players=roster(current);if(!players.length){say('No hay dorsales que presentar.');return;}
-    notice=event('presentation',players.slice(0,100));presentationEnd=notice.at+notice.players.length*4300;startedPresentationId=notice.id;sentEventId='';presentationResult='';say('Presentación del equipo preparada.');lastSent='';updateProgress();
+    visibleSwapKey='';notice=event('presentation',players.slice(0,100));presentationEnd=notice.at+notice.players.length*4300;startedPresentationId=notice.id;sentEventId='';presentationResult='';say('Presentación del equipo preparada.');lastSent='';updateProgress();
   };
-  ui('obsCancelPresentation').onclick=()=>{notice=null;presentationEnd=0;startedPresentationId='';presentationResult='Presentación ocultada.';lastSent='';say('Presentación ocultada.');updateProgress();};
+  ui('obsCancelPresentation').onclick=()=>{notice=null;visibleSwapKey='';presentationEnd=0;startedPresentationId='';presentationResult='Presentación ocultada.';lastSent='';say('Presentación ocultada.');updateProgress();};
   ui('obsStop').onclick=async()=>{
     if(!controller||busy)return;busy=true;
-    try{await api('stop','POST',{controller});controller='';matchId='';activeLabels=null;notice=null;baseline=null;presentationEnd=0;lastSent='';say('Marcador desconectado. No afecta al directo ni a los informes.');buttons();}catch(e){if(e.code===409){controller='';matchId='';buttons();say('El marcador se controla desde otro dispositivo.');}else say('Sin conexión. No se pudo ocultar el marcador.');}finally{busy=false;}
+    try{await api('stop','POST',{controller});controller='';matchId='';activeLabels=null;notice=null;seenCourtEvents.clear();swapQueue=[];visibleSwapKey='';presentationEnd=0;lastSent='';say('Marcador desconectado. No afecta al directo ni a los informes.');buttons();}catch(e){if(e.code===409){controller='';matchId='';buttons();say('El marcador se controla desde otro dispositivo.');}else say('Sin conexión. No se pudo ocultar el marcador.');}finally{busy=false;}
   };
   let shownId='';
   async function tick(){
@@ -93,20 +95,17 @@
     if(shownId!==current.id){if(realVideoOpen)backToGraphics();shownId=current.id;restoreVideoLink();labelsDirty=false;refreshFields();buttons();}
     if(!controller||busy)return;
     if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
-    let now=Date.now();const c=court(current),fingerprint=JSON.stringify(c.ids);
-    if(fingerprint!==observed){observed=fingerprint;changedAt=now;}
-    if(!baseline||baseline.set!==c.set||!c.playing||!baseline.playing){
-      baseline=c;changedAt=now;
-    }else if(now-changedAt>=1200&&JSON.stringify(baseline.ids)!==fingerprint){
-      const removed=baseline.ids.filter(id=>!c.ids.includes(id)),added=c.ids.filter(id=>!baseline.ids.includes(id));
-      // Require a paired change and equal court count, not initial lineup or single tick.
-      if(removed.length&&removed.length===added.length&&c.ids.length>=4){
-        const out=removed.map(id=>baseline.players[id]).filter(p=>p&&(p.number||p.name)),incoming=added.map(id=>c.players[id]).filter(p=>p&&(p.number||p.name));
-        if(out.length&&incoming.length&&now>=presentationEnd)notice=event('substitution',[],out,incoming);
-        baseline=c;
-      }else if(now-changedAt>12000){baseline=c;}
+    let now=Date.now();const confirmed=confirmedEvents(current),keys=new Set(confirmed.map(courtEventKey));
+    swapQueue=swapQueue.filter(e=>keys.has(courtEventKey(e))&&now-Date.parse(e.at)<30000);
+    if(visibleSwapKey&&!keys.has(visibleSwapKey)){notice=null;visibleSwapKey='';}
+    for(const entry of confirmed){const k=courtEventKey(entry);if(seenCourtEvents.has(k))continue;seenCourtEvents.add(k);const age=now-Date.parse(entry.at);if(age>=-3000&&age<15000)swapQueue.push(entry);}
+    if(notice&&now>notice.at+(notice.kind==='presentation'?notice.players.length*4300+1000:Math.max(notice.out.length,notice.in.length)*3500+1000)){notice=null;visibleSwapKey='';}
+    // Only persisted, confirmed changes create an announcement. Initial lineup
+    // and pending ticks never touch the scoreboard event channel.
+    if(!notice&&swapQueue.length&&now>=presentationEnd){
+      const swap=swapQueue.shift(),out=displayPlayer(swap.out),incoming=displayPlayer(swap.in);
+      if((out.number||out.name)&&(incoming.number||incoming.name)){notice=event(swap.kind,[],[out],[incoming]);visibleSwapKey=courtEventKey(swap);}
     }
-    if(notice&&now>notice.at+(notice.kind==='presentation'?notice.players.length*4300+1000:Math.max(notice.out.length,notice.in.length)*3500+1000))notice=null;
     const data=payload(current),serialized=JSON.stringify(data);
     if(serialized===lastSent&&now-lastAck<9000)return;
     busy=true;
