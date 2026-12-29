@@ -187,7 +187,7 @@ function recordAction(i,k){
  const keys=[k,...(subtype?[base]:[]),...(['kill','ae'].includes(base)?['at']:['rp','re'].includes(base)?['rt']:[])];
  if(keys.some(key=>(p[key]||0)>=9999)){$('actionStatus').textContent='Se ha alcanzado el límite del contador.';return}
  const pointSide=['ace','kill','block'].includes(base)?0:base==='rp'?null:1;if(pointSide!==null&&!canScore())return;const before=statSnapshot();if(pointSide!==null)addScore(pointSide);keys.forEach(key=>p[key]=(p[key]||0)+1);pushHistory(before);selectedAction=null;selectedReason=null;
- save();renderSets();rows();$('actionStatus').textContent=def[1]+(subtype?' · '+(k.endsWith('Net')?'Red':'Fuera'):'')+' · '+(p.name||'Jugador/a '+(i+1))+' · Pendiente de sincronizar';
+ const saved=save();renderSets();rows();if(saved&&['ace','kill','block'].includes(base)){try{window.obsRecordHighlight?.(current.id,base,p);}catch{}}$('actionStatus').textContent=def[1]+(subtype?' · '+(k.endsWith('Net')?'Red':'Fuera'):'')+' · '+(p.name||'Jugador/a '+(i+1))+' · Pendiente de sincronizar';
  const btn=$('quickPlayers').querySelector('[data-player="'+i+'"]');if(btn)btn.focus({preventScroll:true});
 }
 function pushHistory(before){history.push({match:current.id,before,after:statSnapshot()});if(history.length>100)history.shift()}
@@ -198,7 +198,7 @@ function recordTeamError(){if((current.easyBallErrors||0)>=9999||!canScore())ret
 $('actionPicker').onclick=e=>{const b=e.target.closest('button[data-action]');if(!b)return;selectedAction=b.dataset.action;selectedReason=null;quickRows();const active=$('actionPicker').querySelector('[data-action="'+selectedAction+'"]');if(active)active.focus({preventScroll:true})};
 $('errorPicker').onclick=e=>{const b=e.target.closest('button[data-reason]');if(b){selectedReason=b.dataset.reason;quickRows()}};
 $('quickPlayers').onclick=e=>{const generic=e.target.closest('button[data-generic-error]');if(generic){if(selectedAction==='generic')recordGenericError(generic.dataset.genericError);return;}if(e.target.closest('button[data-opponent]')){recordOpponentAction();return}if(e.target.closest('button[data-team-error]')){if(selectedAction==='missed')recordTeamError();return}const b=e.target.closest('button[data-player]');if(!b||!selectedAction)return;recordAction(+b.dataset.player,selectedAction)};
-$('undo').onclick=()=>{const last=history[history.length-1];if(!last||last.match!==current.id||last.after!==statSnapshot())return;const previous=JSON.parse(history.pop().before);for(const field of ['genericErrors','startRotations'])if(!Object.hasOwn(previous,field))delete current[field];Object.assign(current,previous);save();$('status').value=current.status;renderSets();rows();$('actionStatus').textContent=storageOK?'Última acción deshecha y guardada.':'Acción deshecha. No se pudo guardar: descarga una copia.'};
+$('undo').onclick=()=>{const last=history[history.length-1];if(!last||last.match!==current.id||last.after!==statSnapshot())return;const previous=JSON.parse(history.pop().before);for(const field of ['genericErrors','startRotations'])if(!Object.hasOwn(previous,field))delete current[field];Object.assign(current,previous);save();try{window.obsCancelHighlight?.(current.id);}catch{}$('status').value=current.status;renderSets();rows();$('actionStatus').textContent=storageOK?'Última acción deshecha y guardada.':'Acción deshecha. No se pudo guardar: descarga una copia.'};
 
 
 const teamsKey='sonferrer-teams-v1';let teams=[];let editingTeam=null;let rosterDraft=[{number:'',name:''}];
