@@ -14,7 +14,7 @@ const req=(path,method,body={},h=headers)=>new Request(base+path,{method,headers
 const post=(path,b={},method='POST',user='owner',h=headers)=>context.control(req('/api/obs/'+path,method,b,h),context.env,'/api/obs/'+path,user);
 (async()=>{
 const data={home:'CV SON FERRER',away:'RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null};
-assert(context.valid(data));assert(!context.valid({...data,statistics:[1]}));assert(!context.valid({...data,points:[-1,2]}));
+assert(context.valid(data));assert(context.valid({...data,size:75}));assert(!context.valid({...data,size:125}));assert(!context.valid({...data,size:50}));assert(!context.valid({...data,statistics:[1]}));assert(!context.valid({...data,points:[-1,2]}));
 assert.equal((await post('config',{},'POST','other')).status,403);
 assert.equal((await post('config',{},'POST','owner',{'Content-Type':'application/json'})).status,403);
 const a=await (await post('activate',{data})).json();assert.match(a.token,/^[a-f0-9]{64}$/);assert(a.controller);
@@ -23,7 +23,7 @@ assert.equal((await context.read(req('/obs/state','GET',{},{}),context.env)).sta
 const read=()=>context.read(req('/obs/state','GET',{}, {Authorization:'Bearer '+a.token}),context.env);
 assert.deepEqual((await (await read()).json()).data,data);
 const change={...data,points:[13,10],event:{id:webcrypto.randomUUID(),kind:'substitution',at:Date.now(),players:[],out:[{number:'3',name:''}],in:[{number:'5',name:''}]}};
-assert.equal((await post('state',{controller:a.controller,data:change},'PUT')).status,200);
+assert(context.valid({...change,event:{...change.event,kind:'libero'}}));assert.equal((await post('state',{controller:a.controller,data:change},'PUT')).status,200);
 assert.deepEqual((await (await read()).json()).data,change);
 const replacement=await (await post('activate',{data})).json();assert.equal(replacement.token,a.token);assert.notEqual(replacement.controller,a.controller);
 assert.equal((await post('state',{controller:a.controller,data:change},'PUT')).status,409);
