@@ -29,7 +29,7 @@
    renderedEvent=e.id;renderedSlot=slot;
    const box=create('div','noticeBox');
    if(e.kind==='presentation'){box.append(create('div','headline','PRESENTACIÓN DEL EQUIPO'));box.append(playerCard(e.players[slot]));}
-   else{box.append(create('div','headline','CAMBIO DE JUGADORAS'));const grid=create('div','subGrid');if(e.out[slot])grid.append(playerCard(e.out[slot],'SALE'));grid.append(create('span','arrow','➜'));if(e.in[slot])grid.append(playerCard(e.in[slot],'ENTRA'));box.append(grid);}
+   else{box.append(create('div','headline',e.kind==='libero'?'RELEVO LÍBERO':'CAMBIO DE JUGADORAS'));const grid=create('div','subGrid');if(e.out[slot])grid.append(playerCard(e.out[slot],'SALE'));grid.append(create('span','arrow','➜'));if(e.in[slot])grid.append(playerCard(e.in[slot],'ENTRA'));box.append(grid);}
    $('notice').replaceChildren(box);
  }
  async function poll(){
