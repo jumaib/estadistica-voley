@@ -4,7 +4,7 @@
   const el=ui('obsPanel'); if(!el)return;
   let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,presentationEnd=0,seenCourtEvents=new Set(),swapQueue=[],visibleSwapKey='',highlight=null;
   let labelsDirty=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
-  const PRESENTATION_MS=5400;let privateRoster=[],personalizationLoaded=false,convocationKey='',convocation=new Set(),coachIncluded=true;
+  const PRESENTATION_MS=5400,VICTORY_MS=10000,swapPose=new Map();let privateRoster=[],personalizationLoaded=false,convocationKey='',convocation=new Set(),coachIncluded=true;
   const animationInputs={ace:'obsAnimAce',kill:'obsAnimKill',block:'obsAnimBlock'},animationEnabled={ace:true,kill:true,block:true};
   try{const saved=JSON.parse(localStorage.getItem('sonferrer-obs-animations'));for(const k of Object.keys(animationInputs))if(typeof saved?.[k]==='boolean')animationEnabled[k]=saved[k];}catch{}
   for(const [kind,id] of Object.entries(animationInputs)){const input=ui(id);if(!input)continue;input.checked=animationEnabled[kind];input.onchange=()=>{animationEnabled[kind]=input.checked;try{localStorage.setItem('sonferrer-obs-animations',JSON.stringify(animationEnabled));}catch{}if(!input.checked&&highlight?.kind===kind)highlight=null;};}
@@ -90,7 +90,10 @@
   }
   function courtEventKey(e){return [e.kind,e.at,e.set,e.out?.pid,e.in?.pid].join('|');}
   function confirmedEvents(m){return (m.courtEvents||[]).filter(e=>['substitution','libero'].includes(e.kind)&&e.out&&e.in);}
-  function event(kind,players,out=[],incoming=[]){return {id:crypto.randomUUID(),kind,at:Date.now(),players,out,in:incoming};}
+  function alternatingPose(p){if(!p.avatar)return p;const pose=swapPose.get(p.avatar)===1?2:1;swapPose.set(p.avatar,pose);return {...p,pose};}
+  function event(kind,players,out=[],incoming=[]){if(kind==='substitution'||kind==='libero'){out=out.map(alternatingPose);incoming=incoming.map(alternatingPose);}return {id:crypto.randomUUID(),kind,at:Date.now(),players,out,in:incoming};}
+  function canVictory(){if(!controller||matchId!==current.id||current.status!=='Finalizado')return false;const wins=result();return wins[0]>wins[1];}
+  function eventDuration(e){return e.kind==='presentation'?e.players.length*PRESENTATION_MS:e.kind==='victory'?VICTORY_MS:Math.max(1,e.out.length,e.in.length)*3500;}
   async function api(path,method,body={}){
     const r=await fetch('/api/obs/'+path,{method,headers:{'Content-Type':'application/json','X-SonFerrer-Request':'1'},body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000)});
     if(!r.ok){const e=new Error('OBS '+r.status);e.code=r.status;throw e;}return await r.json();
@@ -109,6 +112,7 @@
   function buttons(){
     const active=!!controller&&current.id===matchId;
     ui('obsPresent').disabled=!active||!current.players.length||!!ui('obsConvocationList')&&convocation.size===0;
+    if(ui('obsVictory'))ui('obsVictory').disabled=!canVictory();
     ui('obsStop').disabled=!controller;ui('obsActivate').textContent=active?'Partido conectado ✓':'Usar partido abierto';
     ui('obsActivate').disabled=active;
   }
@@ -130,6 +134,12 @@
     const players=roster(current);if(!players.length){say('No hay dorsales que presentar.');return;}
     visibleSwapKey='';notice=event('presentation',players.slice(0,100));presentationEnd=notice.at+notice.players.length*PRESENTATION_MS;startedPresentationId=notice.id;sentEventId='';presentationResult='';say('Presentación del equipo preparada.');lastSent='';updateProgress();
   };
+  if(ui('obsVictory'))ui('obsVictory').onclick=()=>{
+    if(!canVictory())return;
+    const players=roster(current).filter(p=>p.avatar!=='coach');
+    if(!players.length){say('Selecciona las jugadoras convocadas.');return;}
+    highlight=null;visibleSwapKey='';presentationEnd=0;startedPresentationId='';presentationResult='';notice=event('victory',players.slice(0,30));lastSent='';say('Celebración de victoria enviada a OBS.');
+  };
   ui('obsCancelPresentation').onclick=()=>{notice=null;visibleSwapKey='';presentationEnd=0;startedPresentationId='';presentationResult='Presentación ocultada.';lastSent='';say('Presentación ocultada.');updateProgress();};
   ui('obsStop').onclick=async()=>{
     if(testActive){await stopTest();return;}
@@ -146,6 +156,16 @@
   }
   function testPlayer(row){return row?{number:String(row.number||''),name:text(row.name,60),...(row.id&&row.available?{avatar:row.id}:{})}:null;}
   function testAvailable(){return privateRoster.filter(p=>p.available&&!p.coach);}
+  let testConvocation=new Set();
+  function testAttendance(){
+    const node=ui('obsTestConvocationList');if(!node)return;node.replaceChildren();
+    testConvocation=new Set(privateRoster.filter(p=>p.available&&!p.guest).map(p=>p.id));
+    const refresh=()=>{const sum=ui('obsTestConvocationSummary');if(sum)sum.textContent='Convocatoria de prueba · '+privateRoster.filter(p=>!p.coach&&testConvocation.has(p.id)).length+' jugadoras'+(testConvocation.has('coach')?' + entrenador':'');};
+    for(const p of privateRoster){const label=document.createElement('label'),cb=document.createElement('input'),span=document.createElement('span');cb.type='checkbox';cb.checked=testConvocation.has(p.id);cb.onchange=()=>{if(cb.checked)testConvocation.add(p.id);else testConvocation.delete(p.id);refresh();};span.textContent=(p.number?p.number+' · ':'')+p.name+(p.guest?' (refuerzo)':p.coach?' · Entrenador':!p.available?' (sin figura)':'');label.append(cb,span);node.append(label);}
+    refresh();
+  }
+  function testSelected(includeCoach){return privateRoster.filter(p=>testConvocation.has(p.id)&&(includeCoach||!p.coach)).map(testPlayer).filter(Boolean);}
+
   function testOptionFill(){
     const available=testAvailable();for(const id of ['obsTestPlayer','obsTestOut','obsTestIn']){
       const select=ui(id);if(!select)continue;select.replaceChildren();for(const p of available){const option=document.createElement('option');option.value=p.id;option.textContent=(p.number?p.number+' · ':'')+p.name;select.append(option);}select.value=available[id==='obsTestIn'&&available.length>1?1:0]?.id||'';
@@ -164,7 +184,7 @@
       const x=await api('activate','POST',{data:testPayload()});
       token=x.token;controller=x.controller;matchId='__obs-test__';acceptRoster(x);testActive=true;
       testSent=JSON.stringify(testPayload());testAck=Date.now();seenCourtEvents.clear();swapQueue=[];visibleSwapKey='';presentationEnd=0;startedPresentationId='';presentationResult='';
-      testOptionFill();showTestUI(true);testSay('Prueba conectada. Puedes iniciar una emisión privada desde OBS.');buttons();
+      testOptionFill();testAttendance();showTestUI(true);testSay('Prueba conectada. Puedes iniciar una emisión privada desde OBS.');buttons();
     }catch{testSay('No se pudo activar la prueba. Comprueba internet.');}finally{busy=false;}
   }
   async function stopTest(){
@@ -180,7 +200,7 @@
   async function tickTest(){
     if(!testActive||!controller||busy)return;
     const now=Date.now();if(highlight&&now-highlight.at>=5400)highlight=null;
-    if(notice&&now>=notice.at+(notice.kind==='presentation'?notice.players.length*PRESENTATION_MS:3500)+1000)notice=null;
+    if(notice&&now>=notice.at+eventDuration(notice)+1000)notice=null;
     const data=testPayload(),serialized=JSON.stringify(data);if(serialized===testSent&&now-testAck<9000)return;
     busy=true;try{await api('state','PUT',{controller,data});testSent=serialized;testAck=Date.now();testSay('Prueba OBS sincronizada · sin estadísticas guardadas.');}
     catch(e){if(e.code===409){controller='';matchId='';testEndLocal();buttons();testSay('Otro dispositivo controla ahora OBS.');}else testSay('OBS sin conexión. Reintentando…');}finally{busy=false;}
@@ -194,7 +214,8 @@
     ui('obsTestNextSet').onclick=()=>{if(testActive&&testSet<5){if(testPoints[0]>testPoints[1])testSets[0]++;else if(testPoints[1]>testPoints[0])testSets[1]++;testSet++;testPoints=[0,0];notice=null;highlight=null;testScoreUI();}};
     for(const [id,kind] of [['obsTestAce','ace'],['obsTestKill','kill'],['obsTestBlock','block']])ui(id).onclick=()=>testAction(kind);
     ui('obsTestSwap').onclick=()=>{if(!testActive)return;const out=getTestPlayer('obsTestOut'),incoming=getTestPlayer('obsTestIn');if(!out||!incoming||out.avatar===incoming.avatar){testSay('Selecciona dos jugadoras diferentes.');return;}highlight=null;notice=event('substitution',[],[out],[incoming]);testSent='';testSay('Cambio de prueba preparado.');};
-    ui('obsTestPresent').onclick=()=>{if(!testActive)return;const players=privateRoster.filter(p=>p.available).map(testPlayer).filter(Boolean);if(!players.length){testSay('No hay figuras cargadas.');return;}highlight=null;notice=event('presentation',players);testSent='';testSay('Presentación de prueba preparada.');};
+    ui('obsTestPresent').onclick=()=>{if(!testActive)return;const players=testSelected(true);if(!players.length){testSay('No hay figuras cargadas.');return;}highlight=null;notice=event('presentation',players);testSent='';testSay('Presentación de prueba preparada.');};
+    if(ui('obsTestVictory'))ui('obsTestVictory').onclick=()=>{if(!testActive)return;const players=testSelected(false);if(!players.length){testSay('No hay figuras cargadas.');return;}highlight=null;notice=event('victory',players);testSent='';testSay('Celebración de victoria de prueba preparada.');};
     ui('obsTestHide').onclick=()=>{if(testActive){notice=null;highlight=null;testSent='';}};
     ui('obsTestVolume').value=String(celebrationVolume);ui('obsTestVolumeValue').textContent=celebrationVolume+' %';
     ui('obsTestVolume').oninput=()=>{celebrationVolume=Math.max(0,Math.min(100,Math.round(Number(ui('obsTestVolume').value)/5)*5));ui('obsTestVolumeValue').textContent=celebrationVolume+' %';if(ui('obsCelebrationVolume')){ui('obsCelebrationVolume').value=String(celebrationVolume);ui('obsCelebrationVolumeValue').textContent=celebrationVolume+' %';}try{localStorage.setItem('sonferrer-obs-celebration-volume',String(celebrationVolume));}catch{}};
@@ -205,7 +226,7 @@
   async function tick(){
     if(testActive){await tickTest();return;}
     if(typeof current==='undefined')return;
-    updateProgress();renderAttendance();
+    updateProgress();renderAttendance();if(ui('obsVictory'))ui('obsVictory').disabled=!canVictory();
     if(shownId!==current.id){if(realVideoOpen)backToGraphics();shownId=current.id;restoreVideoLink();labelsDirty=false;refreshFields();renderAttendance();buttons();}
     if(!controller||busy)return;
     if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
@@ -213,7 +234,7 @@
     swapQueue=swapQueue.filter(e=>keys.has(courtEventKey(e))&&now-Date.parse(e.at)<30000);
     if(visibleSwapKey&&!keys.has(visibleSwapKey)){notice=null;visibleSwapKey='';}
     for(const entry of confirmed){const k=courtEventKey(entry);if(seenCourtEvents.has(k))continue;seenCourtEvents.add(k);const age=now-Date.parse(entry.at);if(age>=-3000&&age<15000)swapQueue.push(entry);}
-    if(notice&&now>notice.at+(notice.kind==='presentation'?notice.players.length*PRESENTATION_MS+1000:Math.max(notice.out.length,notice.in.length)*3500+1000)){notice=null;visibleSwapKey='';}
+    if(notice&&now>notice.at+eventDuration(notice)+1000){notice=null;visibleSwapKey='';}
     // Only persisted, confirmed changes create an announcement. Initial lineup
     // and pending ticks never touch the scoreboard event channel.
     if(!notice&&swapQueue.length&&now>=presentationEnd){
