@@ -38,4 +38,23 @@
 @media(max-width:750px){.notice.presentationActive{width:min(82vw,460px)}.presentationStage{height:min(40vh,390px)}.presentationFooter{padding:9px 10px;gap:7px}.presentationHeader{padding:7px 10px}}
 .monitor .notice.presentationActive{top:51%;bottom:auto;width:min(78vw,620px)}.monitor .presentationStage{height:min(40vh,400px)}
 .presentationStage{min-height:0}.presentationFigure{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;width:100%;height:100%;overflow:visible}.introMascot{flex:0 1 auto;height:100%;width:auto;min-width:0;min-height:0;max-height:100%;max-width:100%;display:block}
-</style><body><div class="monitorInfo" id="monitorInfo" hidden>Esperando marcador OBS…</div><div class="score" id="score" hidden><div class="scorebar"><span id="setLabel">SET 1</span><span>SETS · PUNTOS</span></div><div class="row"><span class="team" id="home"></span><span class="sets" id="hs"></span><span class="points" id="hp"></span></div><div class="row rival"><span class="team" id="away"></span><span class="sets" id="as"></span><span class="points" id="ap"></span></div></div><div id="highlight" class="highlightStage" hidden></div><div class="notice" id="notice" hidden></div><div class="demoTools" id="demoTools" hidden>PRUEBA <button id="demoPoint">+ Punto</button><button id="demoPresentation">Presentación</button><button id="demoSub">Cambio</button><button id="demoAce">Ace</button><button id="demoKill">Remate</button><button id="demoBlock">Bloqueo</button></div><script src="/obs-overlay.js?v=20261230-presentacion-encuadre"></script></body></html>
+
+/* Interactive demonstration only: generous graphics and touch targets. */
+.demoMode .demoTools{top:auto;bottom:max(8px,env(safe-area-inset-bottom));right:10px;left:10px;z-index:10;justify-content:center;flex-wrap:wrap;gap:6px;padding:8px;box-shadow:0 4px 24px #0008}
+.demoMode .demoTools button{font-size:14px;padding:10px 12px;min-height:36px}
+.demoMode .demoTools button:disabled{opacity:.55}
+.demoMode #demoStop{background:#ff7979}
+.demoMode #demoStatus{color:#e2edff;font-size:12px;white-space:normal;text-align:center;flex-basis:100%}
+.demoMode .notice.presentationActive{top:43%;width:min(70vw,760px)}
+.demoMode .presentationStage{height:min(48vh,520px)}
+.demoMode .highlightStage{top:43%;width:min(70vw,780px)}
+.demoMode .highlightStage .playerMotion{max-height:min(47vh,520px)}
+.demoMode .demoVoiceActive .poseLeft,.demoMode .demoVoiceActive .poseRight{animation-duration:5.8s}
+.demoMode .voiceIntro,.demoMode .voiceOutro{padding:24px 12px;border:2px solid #ffdc36;border-radius:12px;background:linear-gradient(100deg,#071d48,#134aa2);text-align:center}
+.demoMode .voiceIntro .headline,.demoMode .voiceOutro .headline{font-size:clamp(20px,4vw,48px)}
+.demoMode .voiceIntro .presentationTeam,.demoMode .voiceOutro .presentationTeam{font-size:clamp(14px,2.1vw,26px)}
+.demoMode .revealName{animation:revealName .22s both}
+@keyframes revealName{from{opacity:0}to{opacity:1}}
+@media(max-width:750px){.demoMode .notice.presentationActive{width:88vw;top:44%}.demoMode .presentationStage{height:36vh}.demoMode .highlightStage{width:86vw}.demoMode .demoTools button{font-size:12px;padding:8px;min-height:34px}.demoMode .score{min-width:315px}}
+@media(max-height:500px) and (orientation:landscape){.demoMode .notice.presentationActive{top:43%;width:min(55vw,480px)}.demoMode .presentationStage{height:37vh}.demoMode .presentationHeader{padding:4px 8px}.demoMode .presentationFooter{padding:4px 8px}.demoMode .presentationDorsal,.demoMode .presentationName{font-size:22px}.demoMode .highlightStage .playerMotion{max-height:37vh}.demoMode .demoTools{padding:4px;gap:4px}.demoMode .demoTools button{font-size:12px;padding:6px;min-height:32px}.demoMode #demoStatus{font-size:10px}}
+</style><body><div class="monitorInfo" id="monitorInfo" hidden>Esperando marcador OBS…</div><div class="score" id="score" hidden><div class="scorebar"><span id="setLabel">SET 1</span><span>SETS · PUNTOS</span></div><div class="row"><span class="team" id="home"></span><span class="sets" id="hs"></span><span class="points" id="hp"></span></div><div class="row rival"><span class="team" id="away"></span><span class="sets" id="as"></span><span class="points" id="ap"></span></div></div><div id="highlight" class="highlightStage" hidden></div><div class="notice" id="notice" hidden></div><div class="demoTools" id="demoTools" hidden><button id="demoPresentation" disabled>▶ Presentación</button><button id="demoStop">■ Detener</button><button id="demoAce">Ace</button><button id="demoKill">Punto ganador</button><button id="demoBlock">Bloqueo</button><button id="demoSub">Cambio</button><button id="demoPoint">+ Punto</button><button id="demoFullscreen">⛶ Pantalla completa</button><span id="demoStatus" role="status">Cargando locución…</span></div><script src="/obs-overlay.js?v=20261230-demo-voz"></script></body></html>
