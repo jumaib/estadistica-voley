@@ -42,19 +42,32 @@ async function authAPI(request,env,path){
 }
 /* Owner-only OBS control. Public read endpoint requires read capability and never exposes the statistics DB. */
 const OBS_OWNER='owner';
+const OBS_ASSET_OWNER='standalone-owner';
 const OBS_TABLE='obs_overlay_state';
 const OBS_TOKEN=/^[a-f0-9]{64}$/;
-function obsJSON(data,status=200){const r=json(data,status);r.headers.set('Referrer-Policy','no-referrer');return r;}
+function obsJSON(data,status=200){const r=json(data,status);r.headers.set('Referrer-Policy','no-referrer');r.headers.set('Cache-Control','private, no-store');return r;}
 function obsValidData(d){
  const label=v=>typeof v==='string'&&v.length>0&&v.length<=120&&v===v.trim();
  const pair=(a,max)=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=max);
- const player=p=>p&&Object.keys(p).every(k=>k==='number'||k==='name')&&typeof p.number==='string'&&/^\d{0,3}$/.test(p.number)&&typeof p.name==='string'&&p.name.length<=60&&(p.number||p.name);
+ const player=p=>p&&Object.keys(p).every(k=>k==='number'||k==='name'||k==='avatar')&&(p.avatar===undefined||typeof p.avatar==='string'&&/^(?:[0-9]{2}|coach)$/.test(p.avatar))&&typeof p.number==='string'&&/^\d{0,3}$/.test(p.number)&&typeof p.name==='string'&&p.name.length<=60&&(p.number||p.name);
  const list=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(player);
  if(!d||!Object.keys(d).every(k=>['size','volume','home','away','points','sets','set','finished','event','highlight'].includes(k))||(d.size!==undefined&&(!Number.isInteger(d.size)||d.size<60||d.size>120))||(d.volume!==undefined&&(!Number.isInteger(d.volume)||d.volume<0||d.volume>100))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
  if(d.highlight!==undefined&&d.highlight!==null){const h=d.highlight;if(!h||!Object.keys(h).every(k=>['id','kind','at','player'].includes(k))||typeof h.id!=='string'||h.id.length!==36||!['ace','kill','block'].includes(h.kind)||!Number.isSafeInteger(h.at)||Math.abs(Date.now()-h.at)>600000||(h.player!==null&&!player(h.player)))return false;}
  if(d.event===null)return true;
  const e=d.event;if(!e||!Object.keys(e).every(k=>['id','kind','at','players','out','in'].includes(k))||typeof e.id!=='string'||e.id.length!==36||!Number.isSafeInteger(e.at)||Math.abs(Date.now()-e.at)>600000)return false;
  return e.kind==='presentation'?list(e.players,100)&&e.players.length>0&&list(e.out,0)&&list(e.in,0):['substitution','libero'].includes(e.kind)&&list(e.players,0)&&list(e.out,6)&&list(e.in,6)&&e.out.length>0&&e.out.length===e.in.length;
+}
+async function obsRoster(env){
+ try{const row=await env.DB.prepare('SELECT payload FROM obs_avatar_roster WHERE owner_id=?1').bind(OBS_ASSET_OWNER).first();return row?JSON.parse(row.payload):[];}catch{return [];}
+}
+async function obsReadAvatars(request,env){
+ if(request.method!=='GET')return obsJSON({error:'Método no permitido'},405);
+ const token=(request.headers.get('Authorization')||'').replace(/^Bearer /,'');
+ if(!OBS_TOKEN.test(token))return obsJSON({error:'Enlace OBS no válido'},401);
+ const authorized=await env.DB.prepare('SELECT 1 AS allowed FROM obs_overlay_state WHERE owner_id=?1 AND token=?2').bind(OBS_OWNER,token).first();
+ if(!authorized)return obsJSON({error:'Enlace OBS no válido'},401);
+ const {results}=await env.DB.prepare('SELECT asset_id,pose,data FROM obs_avatar_assets WHERE owner_id=?1 ORDER BY asset_id,pose LIMIT 200').bind(OBS_ASSET_OWNER).all();
+ return obsJSON({assets:results||[]});
 }
 async function obsGetConfig(env){
  const candidate=hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -64,14 +77,14 @@ async function obsGetConfig(env){
 async function obsControl(request,env,path,user){
  if(user!=='owner')return obsJSON({error:'No autorizado'},403);
  if(request.headers.get('Origin')!==new URL(request.url).origin||request.headers.get('X-SonFerrer-Request')!=='1'||!request.headers.get('Content-Type')?.startsWith('application/json'))return obsJSON({error:'Solicitud no permitida'},403);
- if(path==='/api/obs/config'&&request.method==='POST'){const row=await obsGetConfig(env);return obsJSON({token:row.token});}
+ if(path==='/api/obs/config'&&request.method==='POST'){const row=await obsGetConfig(env);return obsJSON({token:row.token,roster:await obsRoster(env)});}
  let input;try{input=await boundedJSON(request);}catch{return obsJSON({error:'Datos no válidos'},400);}
  if(!input||typeof input!=='object')return obsJSON({error:'Datos no válidos'},400);
  if(path==='/api/obs/activate'&&request.method==='POST'){
   if(!obsValidData(input.data))return obsJSON({error:'Marcador no válido'},400);
   const row=await obsGetConfig(env),controller=crypto.randomUUID();
   await env.DB.prepare('UPDATE obs_overlay_state SET controller=?1,payload=?2,updated_at=?3 WHERE owner_id=?4').bind(controller,JSON.stringify(input.data),Date.now(),OBS_OWNER).run();
-  return obsJSON({token:row.token,controller});
+  return obsJSON({token:row.token,controller,roster:await obsRoster(env)});
  }
  if(path==='/api/obs/state'&&request.method==='PUT'){
   if(typeof input.controller!=='string'||input.controller.length!==36||!obsValidData(input.data))return obsJSON({error:'Datos no válidos'},400);
@@ -100,6 +113,7 @@ export default {
   try{
    if(path.startsWith('/auth/'))return await authAPI(request,env,path);
    if(path==='/obs/state')return await obsRead(request,env);
+   if(path==='/obs/avatars')return await obsReadAvatars(request,env);
    if(path==='/obs'){if(!['GET','HEAD'].includes(request.method))return obsJSON({error:'Método no permitido'},405);const response=await appWorker.fetch(new Request(new URL('/obs-overlay.html',request.url),request),env);const policy=response.headers.get('Content-Security-Policy');if(policy&&!policy.includes('media-src'))response.headers.set('Content-Security-Policy',policy+"; media-src 'self' blob:");return response;}
    if(path==='/'||path==='/index.html'||path.startsWith('/api/')){
     const user=await sessionOwner(request,env);
