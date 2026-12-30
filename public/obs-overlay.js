@@ -135,10 +135,47 @@
  let fx=null,fxContext=null,fxGeneration=0,fxSeen=new Set();
  const blockOptions=['wall','shield','shutter'];
  function blockVariant(h){if(demo&&blockOptions.includes(h.variant))return h.variant;const bits=String(h.id||'').replace(/-/g,'').slice(-8);const n=Number.parseInt(bits,16);return blockOptions[(Number.isFinite(n)?n:0)%3];}
- function stopFx(){fxGeneration++;if(fx){try{fx.disconnect()}catch{}fx=null;}}
+ function stopFx(){fxGeneration++;if(mediaFx){try{mediaFx.pause();mediaFx.currentTime=0;}catch{}mediaFx=null;}if(fx){try{fx.disconnect()}catch{}fx=null;}}
  function getFxContext(){try{const AC=window.AudioContext||window.webkitAudioContext;if(AC)fxContext=fxContext||new AC();return fxContext;}catch{return null;}}
- function fxPlay(kind){
-   stopFx();const gen=fxGeneration,ac=getFxContext();if(!ac)return;
+
+ // Native HTML media avoids the iOS Web Audio silent-switch behaviour.
+ // Generated sound effects are original (no music, recordings or third-party assets).
+ let mediaFx=null,mediaClips=new Map();
+ function makeBlockClip(kind){
+   const rate=16000,pcm=new Float32Array(rate*3.4);let seed=9371;
+   const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2147483648-1;};
+   function noise(at,duration,frequency,q,volume){
+     const n=Math.floor(duration*rate),offset=Math.floor(at*rate),w=2*Math.PI*Math.min(frequency,rate*.44)/rate;
+     const alpha=Math.sin(w)/(2*q),b0=alpha/(1+alpha),b2=-b0,a1=-2*Math.cos(w)/(1+alpha),a2=(1-alpha)/(1+alpha);
+     let x1=0,x2=0,y1=0,y2=0;
+     for(let i=0;i<n;i++){const x=rand(),y=b0*x+b2*x2-a1*y1-a2*y2;x2=x1;x1=x;y2=y1;y1=y;pcm[offset+i]+=y*volume*Math.pow(1-i/n,1.4);}
+   }
+   function thump(at,volume,from,to,duration){
+     const n=Math.floor(duration*rate),offset=Math.floor(at*rate);let phase=0;
+     for(let i=0;i<n;i++){const f=from*Math.pow(to/from,i/n);phase+=2*Math.PI*f/rate;const gain=Math.min(1,i/70)*Math.pow(1-i/n,2.4);pcm[offset+i]+=volume*gain*(Math.sin(phase)+.18*Math.sin(phase*2));}
+   }
+   if(kind==='wall'){for(let i=0;i<4;i++){noise(.48+i*.16,.23,380+i*140,1.15,.42);thump(.49+i*.16,.13,110,43,.22);}noise(1.67,.42,650,.75,.75);thump(1.68,.46,135,36,.42);noise(1.8,.4,2500,1.1,.17);}
+   if(kind==='shield'){noise(.47,.9,2400,2.2,.36);noise(1.45,.2,4100,2.6,.24);noise(1.68,.45,3200,1.05,.72);thump(1.69,.42,170,45,.38);}
+   if(kind==='shutter'){noise(.63,.65,1200,1.2,.36);noise(1.23,.22,720,1.2,.58);thump(1.25,.25,110,43,.35);noise(1.7,.21,1800,2.5,.5);}
+   thump(2.98,.28,110,45,.24);noise(2.98,.18,345,.8,.34);
+   let peak=0;for(const x of pcm)peak=Math.max(peak,Math.abs(x));const gain=peak>0?.89/peak:1;
+   const bytes=new ArrayBuffer(44+pcm.length*2),v=new DataView(bytes);
+   const str=(at,word)=>{for(let i=0;i<word.length;i++)v.setUint8(at+i,word.charCodeAt(i));};
+   str(0,'RIFF');v.setUint32(4,bytes.byteLength-8,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,pcm.length*2,true);
+   for(let i=0;i<pcm.length;i++)v.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,pcm[i]*gain))*32767),true);
+   const audio=new Audio();audio.preload='auto';audio.playsInline=true;audio.setAttribute('playsinline','');audio.volume=.9;audio.src=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));audio.load();return audio;
+ }
+ function prepareMedia(){for(const k of blockOptions)if(!mediaClips.has(k))try{mediaClips.set(k,makeBlockClip(k));}catch{}}
+ function audioStatus(text){if(demo&&$('demoStatus'))$('demoStatus').textContent=text;}
+ function playMediaFx(kind){
+   prepareMedia();const audio=mediaClips.get(kind);if(!audio)return false;
+   mediaFx=audio;const gen=fxGeneration;audio.muted=false;audio.currentTime=0;
+   try{const playing=audio.play();if(playing&&playing.then)playing.then(()=>{if(gen===fxGeneration)audioStatus(blockTrials[kind]+' · sonido en reproducción');}).catch(()=>{if(gen===fxGeneration){mediaFx=null;audioStatus('Audio bloqueado: abre en Safari y sube el volumen multimedia.');playWebAudioFx(kind);}});return true;}
+   catch{return false;}
+ }
+ function fxPlay(kind){stopFx();if(playMediaFx(kind))return;playWebAudioFx(kind);}
+ function playWebAudioFx(kind){
+   const gen=fxGeneration,ac=getFxContext();if(!ac)return;
    const run=()=>{if(gen!==fxGeneration||ac.state!=='running')return;
      try{
          const ac=fxContext,t=ac.currentTime;fx=ac.createGain();fx.gain.value=.45;fx.connect(ac.destination);const bus=fx;
@@ -167,6 +204,7 @@
    fxPlay(kind);
  }
  // OBS normally grants autoplay. If not, Interact→one click enables future cues.
+ if(!monitor&&(demo||token))prepareMedia();
  if(!demo&&!monitor&&token)window.addEventListener('pointerdown',()=>{const ac=getFxContext();if(ac?.state==='suspended')ac.resume().catch(()=>{});},{once:true});
  function renderHighlight(fresh){
    const box=$('highlight'),h=state?.highlight,t=highlightTitles[h?.kind],variant=h?.kind==='block'?blockVariant(h):null;
