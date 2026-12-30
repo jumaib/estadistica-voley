@@ -139,7 +139,8 @@
  function getFxContext(){try{const AC=window.AudioContext||window.webkitAudioContext;if(AC)fxContext=fxContext||new AC();return fxContext;}catch{return null;}}
 
  // Native HTML media avoids iOS Web Audio silent-switch behaviour.
- let mediaFx=null,mediaClips=new Map();
+ let mediaFx=null,mediaClips=new Map(),fxVolume=.25;
+ function setFxVolume(value){const next=Number.isInteger(value)&&value>=0&&value<=100?value/100:.25;fxVolume=next;if(mediaFx){try{mediaFx.volume=next;mediaFx.muted=next===0;}catch{}}if(fx){try{fx.gain.value=next;}catch{}}}
  // Crowd Yelling.WAV — stefgaz, CC0 1.0, Freesound 342378.
  // Actual women's volleyball crowd reacting to winning points, Thessaloniki (2016).
  // Edited non-music sound-effect excerpts: 143.25s, 56.25s, 21.50s (3.4s each).
@@ -147,13 +148,13 @@
  function clipBytes(kind){return Uint8Array.from(atob(crowdClips[kind]),b=>b.charCodeAt(0));}
  function makeBlockClip(kind){
    const audio=new Audio();audio.preload='auto';audio.playsInline=true;audio.setAttribute('playsinline','');
-   audio.volume=.78;audio.src=URL.createObjectURL(new Blob([clipBytes(kind)],{type:'audio/mpeg'}));audio.load();return audio;
+   audio.volume=fxVolume;audio.src=URL.createObjectURL(new Blob([clipBytes(kind)],{type:'audio/mpeg'}));audio.load();return audio;
  }
  function prepareMedia(){for(const k of blockOptions)if(!mediaClips.has(k))try{mediaClips.set(k,makeBlockClip(k));}catch{}}
  function audioStatus(text){if(demo&&$('demoStatus'))$('demoStatus').textContent=text;}
  function playMediaFx(kind){
    prepareMedia();const audio=mediaClips.get(kind);if(!audio)return false;
-   mediaFx=audio;const gen=fxGeneration;audio.muted=false;audio.currentTime=0;
+   mediaFx=audio;const gen=fxGeneration;audio.volume=fxVolume;audio.muted=fxVolume===0;audio.currentTime=0;
    try{const playing=audio.play();if(playing&&playing.then)playing.then(()=>{if(gen===fxGeneration)audioStatus(blockTrials[kind]+' · sonido en reproducción');}).catch(()=>{if(gen===fxGeneration){mediaFx=null;audioStatus('Audio bloqueado: abre en Safari y sube el volumen multimedia.');playWebAudioFx(kind);}});return true;}
    catch{return false;}
  }
@@ -162,7 +163,7 @@
    const gen=fxGeneration,ac=getFxContext();if(!ac)return;
    const playback=async()=>{try{if(ac.state!=='running')await ac.resume();if(gen!==fxGeneration||ac.state!=='running')return;
      const clip=await ac.decodeAudioData(clipBytes(kind).buffer);if(gen!==fxGeneration)return;
-     fx=ac.createGain();fx.gain.value=.78;fx.connect(ac.destination);const src=ac.createBufferSource();src.buffer=clip;src.connect(fx);src.start();
+     fx=ac.createGain();fx.gain.value=fxVolume;fx.connect(ac.destination);const src=ac.createBufferSource();src.buffer=clip;src.connect(fx);src.start();
      audioStatus(blockTrials[kind]+' · sonido en reproducción');
    }catch{if(gen===fxGeneration)audioStatus('Audio no disponible: abre en Safari y sube el volumen.');}};
    void playback();
@@ -199,6 +200,7 @@
    $('score').hidden=!state;
    if(monitor){const m=$('monitorInfo');m.textContent=invalid?'Enlace OBS no válido':!state?'Esperando a que se conecte un partido desde estadísticas':(!fresh||Date.now()-updated>22000?'Sin señal reciente · último marcador recibido':'Vista en directo del marcador y los gráficos OBS');}
    if(!state){$('notice').hidden=true;$('highlight').hidden=true;if(renderedHighlight)stopFx();renderedHighlight='';renderedEvent='';renderedSlot=-1;return;}
+   setFxVolume(state.volume);
    $('score').classList.toggle('stale',!fresh||(!demo&&Date.now()-updated>22000));const size=Number.isInteger(state.size)&&state.size>=60&&state.size<=120?state.size:75;$('score').style.transformOrigin='top left';$('score').style.transform='scale('+(size/100)+')';
    $('home').textContent=state.home;$('away').textContent=state.away;
    $('setLabel').textContent=state.finished?'FINAL':'SET '+state.set;
@@ -225,7 +227,7 @@
  }
  if(demo){
    document.body.classList.add('demoMode');
-   $('demoTools').hidden=false;document.body.style.background='linear-gradient(135deg,#102848,#365b82)';state={home:'LORACAR CV SON FERRER',away:'EQUIPO RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null};
+   $('demoTools').hidden=false;document.body.style.background='linear-gradient(135deg,#102848,#365b82)';state={home:'LORACAR CV SON FERRER',away:'EQUIPO RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null,volume:25};
    const p={number:'3',name:'Valeria'},q={number:'5',name:'Paula'};
    let generation=0,voice=null;
    const status=t=>{$('demoStatus').textContent=t;};
@@ -238,6 +240,7 @@
 
    if(new URLSearchParams(location.search).get('bloqueos')==='1'){
      document.body.classList.add('blockCompare');
+     $('demoVolumeBox').hidden=false;$('demoVolume').value='25';$('demoVolume').oninput=()=>{state.volume=Number($('demoVolume').value);$('demoVolumeValue').textContent=state.volume+' %';setFxVolume(state.volume);};
      ['demoPresentation','demoAce','demoKill','demoBlock','demoSub','demoPoint'].forEach(id=>$(id).hidden=true);
      for(const [id,variant] of [['demoWall','wall'],['demoShield','shield'],['demoShutter','shutter']]){
        const b=$(id);b.hidden=false;b.onclick=()=>{stopDemo();state.highlight={id:crypto.randomUUID(),kind:'block',variant,at:Date.now(),player:p};status(blockTrials[variant]+' · solo prueba');render();};
