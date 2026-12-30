@@ -10,8 +10,8 @@
  function avatarFor(p,id,salt=''){if(demo||!p?.avatar)return '';const pose=1+seededIndex(id+'|'+p.avatar+'|'+salt,2);return privateAvatars.get(p.avatar+'-'+pose)||privateAvatars.get(p.avatar+'-'+(3-pose))||'';}
  async function loadPrivateAvatars(){
   if(demo||!token||avatarsLoaded||loadingAvatars||Date.now()<avatarRetryAt||!/^[a-f0-9]{64}$/.test(token))return;
-  loadingAvatars=true;try{const r=await fetch('/obs/avatars',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error('offline');const d=await r.json();if(!Array.isArray(d.assets))throw Error('invalid');
-   for(const a of d.assets){if(/^(?:[0-9]{2}|coach)$/.test(a.asset_id)&&[1,2].includes(a.pose)&&typeof a.data==='string'&&a.data.length<150000&&/^[A-Za-z0-9+/=]+$/.test(a.data))privateAvatars.set(a.asset_id+'-'+a.pose,'data:image/webp;base64,'+a.data);}
+  loadingAvatars=true;try{const r=await fetch('/obs/avatars',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('offline');const d=await r.json();if(!Array.isArray(d.assets))throw Error('invalid');
+   for(const a of d.assets){if(/^(?:[0-9]{2}(?:-(?:ace|kill|block|hulk))?|coach)$/.test(a.asset_id)&&[1,2].includes(a.pose)&&typeof a.data==='string'&&a.data.length<150000&&/^[A-Za-z0-9+/=]+$/.test(a.data))privateAvatars.set(a.asset_id+'-'+a.pose,'data:image/webp;base64,'+a.data);}
    avatarsLoaded=true;renderedEvent='';renderedSlot=-1;renderedHighlight='';render();
   }catch{avatarRetryAt=Date.now()+10000;}finally{loadingAvatars=false;}
  }
@@ -340,20 +340,20 @@
    if(h.player?.number)copy.append(create('span','highlightDorsal','#'+h.player.number));
    if(h.player?.name)copy.append(create('span','highlightPlayer',h.player.name));
    const art=ace?aceTrialMotion(ace,h.player):kill?killTrialMotion(kill,h.player):block?(block==='shutter'?blockTrialMotion(block,h.player):blockPowerMotion(block,h.player)):playerMotion(h.kind,h.player);
-   // The actual presentation figure IS the animated figure, including the victory phase.
-   // Its jersey already has a dorsal. Do not draw a second floating number over the shirt.
-   // If a private asset is still loading, hide the placeholder instead of portraying the wrong player.
+   // Use pose-specific character sprites; the original ball, action timing and effects stay unchanged.
+   // The gold victory uses her presentation pose, not a generic mascot.
    if(!demo&&h.player?.avatar){
-     const src=avatarFor(h.player,h.id,'highlight');
+     const key=h.player.avatar, action=privateAvatars.get(key+'-'+h.kind+'-1');
+     const hulk=privateAvatars.get(key+'-hulk-1');
+     const victory=avatarFor(h.player,h.id,'gold');
+     const green='data:image/webp;base64,'+hulkSprite;
+     const gold='data:image/webp;base64,'+introductionSprites[1].data;
      art.classList.add('personalAnimation');
-     if(src){
-       const green='data:image/webp;base64,'+hulkSprite;
-       art.innerHTML=art.innerHTML.replace(/<image\b[^>]*>/g,tag=>{
-         const hulk=tag.includes(green);
-         const replaced=tag.replace(/(?:href|xlink:href)="data:image\/webp;base64,[A-Za-z0-9+/=]+"/g,'href="'+src+'"');
-         return hulk?replaced.replace('<image','<image class="personalHulk"'):replaced;
-       });
-     }else art.classList.add('avatarPending');
+     art.innerHTML=art.innerHTML.replace(/<image\b[^>]*>/g,tag=>{
+       const sprite=tag.includes(green)?hulk:tag.includes(gold)?victory:action;
+       if(!sprite)return tag.replace('<image','<image class="avatarUnavailable"');
+       return tag.replace(/(?:href|xlink:href)="data:image\/webp;base64,[A-Za-z0-9+/=]+"/g,'href="'+sprite+'"');
+     });
    }
    banner.append(art,copy);box.replaceChildren(banner);
    const sound=ace||kill||block;if(sound)playHighlightFx(h,sound);
