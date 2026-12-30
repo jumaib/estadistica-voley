@@ -5,13 +5,13 @@
  const monitor=new URLSearchParams(location.search).get('monitor')==='1'&&!demo;
  if(monitor){document.body.classList.add('monitor');$('monitorInfo').hidden=false;}
  let state=null,updated=0,lastContact=0,pending=false,renderedEvent='',renderedSlot=-1,invalid=false,renderedHighlight='';
- const PRESENTATION_MS=5400,privateAvatars=new Map();let loadingAvatars=false,avatarsLoaded=false,avatarRetryAt=0;
+ const PRESENTATION_MS=5400,VICTORY_MS=10000,privateAvatars=new Map();let loadingAvatars=false,avatarsLoaded=false,avatarRetryAt=0;
  function seededIndex(key,length){let h=2166136261;for(const c of String(key||''))h=Math.imul(h^c.charCodeAt(0),16777619)>>>0;return h%length;}
- function avatarFor(p,id,salt=''){if(demo||!p?.avatar)return '';const pose=1+seededIndex(id+'|'+p.avatar+'|'+salt,2);return privateAvatars.get(p.avatar+'-'+pose)||privateAvatars.get(p.avatar+'-'+(3-pose))||'';}
+ function avatarFor(p,id,salt=''){if(demo||!p?.avatar)return '';const pose=p.pose===1||p.pose===2?p.pose:1+seededIndex(id+'|'+p.avatar+'|'+salt,2);return privateAvatars.get(p.avatar+'-'+pose)||privateAvatars.get(p.avatar+'-'+(3-pose))||'';}
  async function loadPrivateAvatars(){
   if(demo||!token||avatarsLoaded||loadingAvatars||Date.now()<avatarRetryAt||!/^[a-f0-9]{64}$/.test(token))return;
   loadingAvatars=true;try{const r=await fetch('/obs/avatars',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('offline');const d=await r.json();if(!Array.isArray(d.assets))throw Error('invalid');
-   for(const a of d.assets){if(/^(?:[0-9]{2}(?:-(?:ace|kill|block|hulk))?|coach)$/.test(a.asset_id)&&[1,2].includes(a.pose)&&typeof a.data==='string'&&a.data.length<150000&&/^[A-Za-z0-9+/=]+$/.test(a.data))privateAvatars.set(a.asset_id+'-'+a.pose,'data:image/webp;base64,'+a.data);}
+   for(const a of d.assets){if(/^(?:[0-9]{2}(?:-(?:ace|kill|block|hulk|huddle))?|coach)$/.test(a.asset_id)&&[1,2].includes(a.pose)&&typeof a.data==='string'&&a.data.length<150000&&/^[A-Za-z0-9+/=]+$/.test(a.data))privateAvatars.set(a.asset_id+'-'+a.pose,'data:image/webp;base64,'+a.data);}
    avatarsLoaded=true;renderedEvent='';renderedSlot=-1;renderedHighlight='';render();
   }catch{avatarRetryAt=Date.now()+10000;}finally{loadingAvatars=false;}
  }
@@ -330,7 +330,7 @@
    const box=$('highlight'),h=state?.highlight,t=highlightTitles[h?.kind];
    const block=h?.kind==='block'?blockVariant(h):null,kill=h?.kind==='kill'?celebrationVariant(h,killOptions):null,ace=h?.kind==='ace'?celebrationVariant(h,aceOptions):null;
    const maxAge=demo?5100:5400;
-   const visible=!!(h&&t&&fresh&&Date.now()-h.at>=-3000&&Date.now()-h.at<maxAge&&!(state.event?.kind==='presentation'&&Date.now()-state.event.at<state.event.players.length*PRESENTATION_MS));
+   const visible=!!(h&&t&&fresh&&Date.now()-h.at>=-3000&&Date.now()-h.at<maxAge&&!(state.event?.kind==='presentation'&&Date.now()-state.event.at<state.event.players.length*PRESENTATION_MS)&&!(state.event?.kind==='victory'&&Date.now()-state.event.at<VICTORY_MS));
    box.hidden=!visible;
    if(!visible){if(renderedHighlight)stopFx();renderedHighlight='';return;}
    if(renderedHighlight===h.id)return;
@@ -358,17 +358,56 @@
    banner.append(art,copy);box.replaceChildren(banner);
    const sound=ace||kill||block;if(sound)playHighlightFx(h,sound);
  }
+ let victoryAnimation=0;
+ function stopVictoryAnimation(){if(victoryAnimation&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(victoryAnimation);victoryAnimation=0;}
+ function victoryCard(e){
+   stopVictoryAnimation();
+   const box=create('div','victoryBox'),title=create('div','victoryTitle','¡VICTORIA!'),team=create('div','victoryTeam',state.home.replace(/^PRUEBA · /,''));
+   const stage=create('div','victoryStage'),floor=create('div','victoryFloor');stage.append(floor);
+   const pieces=[];
+   for(const p of e.players){
+     const key=p.avatar,front=privateAvatars.get(key+'-huddle-1'),back=privateAvatars.get(key+'-huddle-2');
+     const node=create('div','victoryMember');node.setAttribute('aria-label',(p.name||'Jugadora')+' '+(p.number||''));
+     let f=null,b=null;
+     if(front&&back){f=create('img','victoryFront');f.src=front;f.alt='';b=create('img','victoryBack');b.src=back;b.alt='';node.append(f,b);}
+     else{const jersey=create('div','victoryFallback',p.number||'');node.append(jersey);}
+     stage.append(node);pieces.push({node,f,b});
+   }
+   const ch=create('div','victoryConfetti');for(let i=0;i<36;i++){const c=create('i','victorySpark');c.style.left=((i*37)%102)+'%';c.style.animationDelay=-(i%10)*.24+'s';c.style.animationDuration=(2.8+(i%7)*.18)+'s';c.style.background=['#f8d53a','#fff3ad','#4289f0','#ffffff'][i%4];ch.append(c);}stage.append(ch);
+   box.append(title,team,stage,create('div','victoryChant','¡SON FE, CLA, CLA, CLA!'));
+   const draw=()=>{
+     if(state?.event?.id!==e.id||Date.now()-e.at>=VICTORY_MS||!pieces.length){victoryAnimation=0;return;}
+     const seconds=Math.max(0,Date.now()-e.at)/1000,n=pieces.length,rx=Math.min(29,10+n*1.35),ry=Math.min(17,8+n*.7),scaleBase=Math.min(1.10,Math.max(.63,1.08-(n-5)*.032));
+     for(let i=0;i<n;i++){
+       const t=i*Math.PI*2/n+seconds*Math.PI*.40,depth=Math.sin(t),side=Math.cos(t),z=1+depth*.14;
+       const {node,f,b}=pieces[i],bounce=Math.abs(Math.sin(seconds*Math.PI*2.35+i*.10))*3;
+       node.style.left=(50+rx*side)+'%';node.style.top=(79+ry*depth-bounce)+'%';node.style.zIndex=String(100+Math.round(depth*60));
+       node.style.transform='translate(-50%,-100%) scale('+(scaleBase*z*(.66+.34*Math.abs(depth)))+','+(scaleBase*z)+')';
+       if(f&&b){f.style.opacity=depth<0?'1':'0';b.style.opacity=depth>=0?'1':'0';}
+     }
+     if(typeof requestAnimationFrame==='function')victoryAnimation=requestAnimationFrame(draw);
+   };draw();return box;
+ }
  function render(){
    const fresh=demo||Date.now()-lastContact<15000;
    $('score').hidden=!state;
    if(monitor){const m=$('monitorInfo');m.textContent=invalid?'Enlace OBS no válido':!state?'Esperando a que se conecte un partido desde estadísticas':(!fresh||Date.now()-updated>22000?'Sin señal reciente · último marcador recibido':'Vista en directo del marcador y los gráficos OBS');}
-   if(!state){$('notice').hidden=true;$('highlight').hidden=true;if(renderedHighlight)stopFx();renderedHighlight='';renderedEvent='';renderedSlot=-1;return;}
+   if(!state){stopVictoryAnimation();$('notice').classList.remove('victoryActive');$('notice').hidden=true;$('highlight').hidden=true;if(renderedHighlight)stopFx();renderedHighlight='';renderedEvent='';renderedSlot=-1;return;}
    setFxVolume(state.volume);
    $('score').classList.toggle('stale',!fresh||(!demo&&Date.now()-updated>22000));const size=Number.isInteger(state.size)&&state.size>=60&&state.size<=120?state.size:75;$('score').style.transformOrigin='top left';$('score').style.transform='scale('+(size/100)+')';
    $('home').textContent=state.home;$('away').textContent=state.away;
    $('setLabel').textContent=state.finished?'FINAL':'SET '+state.set;
    $('hs').textContent=state.sets[0];$('as').textContent=state.sets[1];$('hp').textContent=state.points[0];$('ap').textContent=state.points[1];renderHighlight(fresh);
    const e=state.event,voiced=!!(demo&&e?.demoVoice),elapsed=e?Math.max(0,voiced&&e.clock?e.clock()*1000:Date.now()-e.at):0;
+   const victory=!!(e?.kind==='victory'&&fresh&&elapsed<VICTORY_MS&&e.players.length);
+   $('notice').classList.toggle('victoryActive',victory);
+   if(victory){
+     $('notice').hidden=false;$('notice').classList.remove('presentationActive','demoVoiceActive');
+     if(renderedEvent!==e.id){renderedEvent=e.id;renderedSlot=-2;$('notice').replaceChildren(victoryCard(e));playHighlightFx(e,'gold');}
+     return;
+   }
+   if(victoryAnimation){stopVictoryAnimation();}
+   if(renderedSlot===-2){stopFx();renderedEvent='';renderedSlot=-1;}
    const slot=voiced?(elapsed<8250?-1:elapsed<14060?0:elapsed<19850?1:2):e?.kind==='presentation'?Math.floor(elapsed/PRESENTATION_MS):Math.floor(elapsed/3500);
    const length=e?.kind==='presentation'?e.players.length:Math.max(e?.out?.length||0,e?.in?.length||0);
    const visible=e&&fresh&&(voiced?elapsed<21250:slot<length&&elapsed<Math.max(1,length)*(e.kind==='presentation'?PRESENTATION_MS:3500));
