@@ -100,7 +100,7 @@ export default {
   try{
    if(path.startsWith('/auth/'))return await authAPI(request,env,path);
    if(path==='/obs/state')return await obsRead(request,env);
-   if(path==='/obs'){if(!['GET','HEAD'].includes(request.method))return obsJSON({error:'Método no permitido'},405);return await appWorker.fetch(new Request(new URL('/obs-overlay.html',request.url),request),env);}
+   if(path==='/obs'){if(!['GET','HEAD'].includes(request.method))return obsJSON({error:'Método no permitido'},405);const response=await appWorker.fetch(new Request(new URL('/obs-overlay.html',request.url),request),env);const policy=response.headers.get('Content-Security-Policy');if(policy&&!policy.includes('media-src'))response.headers.set('Content-Security-Policy',policy+"; media-src 'self' blob:");return response;}
    if(path==='/'||path==='/index.html'||path.startsWith('/api/')){
     const user=await sessionOwner(request,env);
     if(!user){if(path.startsWith('/api/'))return json({error:'Tu sesión ha caducado. Inicia sesión con tu correo y contraseña.'},401);return new Response(LOGIN_HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'",'Referrer-Policy':'no-referrer'}})}
