@@ -337,10 +337,24 @@
    if(renderedHighlight)stopFx();renderedHighlight=h.id;
    const banner=create('div','highlightBanner highlight-'+h.kind),copy=create('div','highlightCopy');
    copy.append(create('span','highlightTitle',ace?aceTrials[ace]:kill?killTrials[kill]:block?blockTrials[block]:t[1]));
-   if(h.player?.number||h.player?.name)copy.append(create('span','highlightPlayer',[h.player.number?'#'+h.player.number:'',h.player.name||''].filter(Boolean).join(' · ')));
+   if(h.player?.number)copy.append(create('span','highlightDorsal','#'+h.player.number));
+   if(h.player?.name)copy.append(create('span','highlightPlayer',h.player.name));
    const art=ace?aceTrialMotion(ace,h.player):kill?killTrialMotion(kill,h.player):block?(block==='shutter'?blockTrialMotion(block,h.player):blockPowerMotion(block,h.player)):playerMotion(h.kind,h.player);
-   // Use real player portrait in the celebration, preserving the approved technical action and special superhero transformation.
-   const src=avatarFor(h.player,h.id,'highlight');if(src){const img=create('img','celebrationAvatar');img.src=src;img.alt='';art.append(img);}
+   // The actual presentation figure IS the animated figure, including the victory phase.
+   // Its jersey already has a dorsal. Do not draw a second floating number over the shirt.
+   // If a private asset is still loading, hide the placeholder instead of portraying the wrong player.
+   if(!demo&&h.player?.avatar){
+     const src=avatarFor(h.player,h.id,'highlight');
+     art.classList.add('personalAnimation');
+     if(src){
+       const green='data:image/webp;base64,'+hulkSprite;
+       art.innerHTML=art.innerHTML.replace(/<image\b[^>]*>/g,tag=>{
+         const hulk=tag.includes(green);
+         const replaced=tag.replace(/(?:href|xlink:href)="data:image\/webp;base64,[A-Za-z0-9+/=]+"/g,'href="'+src+'"');
+         return hulk?replaced.replace('<image','<image class="personalHulk"'):replaced;
+       });
+     }else art.classList.add('avatarPending');
+   }
    banner.append(art,copy);box.replaceChildren(banner);
    const sound=ace||kill||block;if(sound)playHighlightFx(h,sound);
  }
