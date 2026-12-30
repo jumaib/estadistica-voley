@@ -130,12 +130,64 @@
    box.append(head,stage,footer);
    return box;
  }
- function renderHighlight(fresh){const box=$('highlight'),h=state?.highlight,t=highlightTitles[h?.kind];const visible=!!(h&&t&&fresh&&Date.now()-h.at>=-3000&&Date.now()-h.at<(demo&&h.variant?4300:3500)&&!(state.event?.kind==='presentation'&&Date.now()-state.event.at<state.event.players.length*4300));box.hidden=!visible;if(!visible){renderedHighlight='';return;}if(renderedHighlight===h.id)return;renderedHighlight=h.id;const banner=create('div','highlightBanner highlight-'+h.kind);const copy=create('div','highlightCopy');copy.append(create('span','highlightTitle',demo&&blockTrials[h.variant]?blockTrials[h.variant]:t[1]));if(h.player?.number||h.player?.name)copy.append(create('span','highlightPlayer',[h.player.number?'#'+h.player.number:'',h.player.name||''].filter(Boolean).join(' · ')));banner.append(demo&&blockTrials[h.variant]?(h.variant==='shutter'?blockTrialMotion(h.variant,h.player):blockPowerMotion(h.variant,h.player)):playerMotion(h.kind,h.player),copy);box.replaceChildren(banner);}
+
+ // The actual OBS Browser Source plays cues. Its iPad monitor is intentionally silent.
+ let fx=null,fxContext=null,fxGeneration=0,fxSeen=new Set();
+ const blockOptions=['wall','shield','shutter'];
+ function blockVariant(h){if(demo&&blockOptions.includes(h.variant))return h.variant;const bits=String(h.id||'').replace(/-/g,'').slice(-8);const n=Number.parseInt(bits,16);return blockOptions[(Number.isFinite(n)?n:0)%3];}
+ function stopFx(){fxGeneration++;if(fx){try{fx.disconnect()}catch{}fx=null;}}
+ function getFxContext(){try{const AC=window.AudioContext||window.webkitAudioContext;if(AC)fxContext=fxContext||new AC();return fxContext;}catch{return null;}}
+ function fxPlay(kind){
+   stopFx();const gen=fxGeneration,ac=getFxContext();if(!ac)return;
+   const run=()=>{if(gen!==fxGeneration||ac.state!=='running')return;
+     try{
+         const ac=fxContext,t=ac.currentTime;fx=ac.createGain();fx.gain.value=.45;fx.connect(ac.destination);const bus=fx;
+         const noise=(time,dur,freq,q,vol)=>{
+           const b=ac.createBuffer(1,Math.ceil(ac.sampleRate*dur),ac.sampleRate),d=b.getChannelData(0);
+           for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2);
+           const source=ac.createBufferSource(),filter=ac.createBiquadFilter(),g=ac.createGain();source.buffer=b;filter.type='bandpass';filter.frequency.value=freq;filter.Q.value=q;g.gain.value=vol;source.connect(filter).connect(g).connect(bus);source.start(t+time);
+         };
+         const thump=(time,vol,from,to,dur)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.setValueAtTime(from,t+time);o.frequency.exponentialRampToValueAtTime(to,t+time+dur);g.gain.setValueAtTime(vol,t+time);g.gain.exponentialRampToValueAtTime(.001,t+time+dur);o.connect(g).connect(bus);o.start(t+time);o.stop(t+time+dur);};
+         if(kind==='wall'){for(let i=0;i<4;i++){noise(.48+i*.16,.23,380+i*140,1.15,.42);thump(.49+i*.16,.13,110,43,.22);}noise(1.67,.42,650,.75,.75);thump(1.68,.46,135,36,.42);noise(1.8,.4,2500,1.1,.17);}
+         if(kind==='shield'){noise(.47,.9,2400,2.2,.36);noise(1.45,.2,4100,2.6,.24);noise(1.68,.45,3200,1.05,.72);thump(1.69,.42,170,45,.38);}
+         if(kind==='shutter'){noise(.63,.65,1200,1.2,.36);noise(1.23,.22,720,1.2,.58);thump(1.25,.25,110,43,.35);noise(1.7,.21,1800,2.5,.5);}
+         thump(2.98,.28,110,45,.24);noise(2.98,.18,345,.8,.34);
+
+     }catch{}
+   };
+   if(ac.state==='running')run();else ac.resume().then(run).catch(()=>{});
+ }
+ function playHighlightFx(h,kind){
+   if(monitor||!kind||fxSeen.has(h.id))return;
+   if(!demo){
+     try{if(sessionStorage.getItem('sonferrer-last-block-sound')===h.id)return;sessionStorage.setItem('sonferrer-last-block-sound',h.id);}catch{}
+     if(Date.now()-h.at>2200)return;
+   }
+   fxSeen.add(h.id);if(fxSeen.size>100)fxSeen.delete(fxSeen.values().next().value);
+   fxPlay(kind);
+ }
+ // OBS normally grants autoplay. If not, Interact→one click enables future cues.
+ if(!demo&&!monitor&&token)window.addEventListener('pointerdown',()=>{const ac=getFxContext();if(ac?.state==='suspended')ac.resume().catch(()=>{});},{once:true});
+ function renderHighlight(fresh){
+   const box=$('highlight'),h=state?.highlight,t=highlightTitles[h?.kind],variant=h?.kind==='block'?blockVariant(h):null;
+   const maxAge=variant?(demo?4300:5200):3500;
+   const visible=!!(h&&t&&fresh&&Date.now()-h.at>=-3000&&Date.now()-h.at<maxAge&&!(state.event?.kind==='presentation'&&Date.now()-state.event.at<state.event.players.length*4300));
+   box.hidden=!visible;
+   if(!visible){if(renderedHighlight)stopFx();renderedHighlight='';return;}
+   if(renderedHighlight===h.id)return;
+   if(renderedHighlight)stopFx();renderedHighlight=h.id;
+   const banner=create('div','highlightBanner highlight-'+h.kind),copy=create('div','highlightCopy');
+   copy.append(create('span','highlightTitle',variant?blockTrials[variant]:t[1]));
+   if(h.player?.number||h.player?.name)copy.append(create('span','highlightPlayer',[h.player.number?'#'+h.player.number:'',h.player.name||''].filter(Boolean).join(' · ')));
+   const art=variant?(variant==='shutter'?blockTrialMotion(variant,h.player):blockPowerMotion(variant,h.player)):playerMotion(h.kind,h.player);
+   banner.append(art,copy);box.replaceChildren(banner);
+   if(variant)playHighlightFx(h,variant);
+ }
  function render(){
    const fresh=demo||Date.now()-lastContact<15000;
    $('score').hidden=!state;
    if(monitor){const m=$('monitorInfo');m.textContent=invalid?'Enlace OBS no válido':!state?'Esperando a que se conecte un partido desde estadísticas':(!fresh||Date.now()-updated>22000?'Sin señal reciente · último marcador recibido':'Vista en directo del marcador y los gráficos OBS');}
-   if(!state){$('notice').hidden=true;$('highlight').hidden=true;renderedHighlight='';renderedEvent='';renderedSlot=-1;return;}
+   if(!state){$('notice').hidden=true;$('highlight').hidden=true;if(renderedHighlight)stopFx();renderedHighlight='';renderedEvent='';renderedSlot=-1;return;}
    $('score').classList.toggle('stale',!fresh||(!demo&&Date.now()-updated>22000));const size=Number.isInteger(state.size)&&state.size>=60&&state.size<=120?state.size:75;$('score').style.transformOrigin='top left';$('score').style.transform='scale('+(size/100)+')';
    $('home').textContent=state.home;$('away').textContent=state.away;
    $('setLabel').textContent=state.finished?'FINAL':'SET '+state.set;
@@ -164,9 +216,9 @@
    document.body.classList.add('demoMode');
    $('demoTools').hidden=false;document.body.style.background='linear-gradient(135deg,#102848,#365b82)';state={home:'LORACAR CV SON FERRER',away:'EQUIPO RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null};
    const p={number:'3',name:'Valeria'},q={number:'5',name:'Paula'};
-   let generation=0,voice=null,fx=null,fxContext=null;
+   let generation=0,voice=null;
    const status=t=>{$('demoStatus').textContent=t;};
-   function stopDemo(clearHighlight=true){generation++;if(fx){try{fx.disconnect()}catch{}fx=null;}if(voice){voice.stop();voice=null;}state.event=null;if(clearHighlight)state.highlight=null;status('Prueba interactiva · sin conexión a YouTube');render();}
+   function stopDemo(clearHighlight=true){generation++;stopFx();if(voice){voice.stop();voice=null;}state.event=null;if(clearHighlight)state.highlight=null;status('Prueba interactiva · sin conexión a YouTube');render();}
    const script=document.createElement('script');script.src='/obs-demo-sound.js?v=20261230-demo-voz';script.onload=()=>{$('demoPresentation').disabled=false;if(!document.body.classList.contains('blockCompare'))status('Listo · voz de prueba: ElevenLabs');};script.onerror=()=>{$('demoPresentation').disabled=false;if(!document.body.classList.contains('blockCompare'))status('No se pudo cargar la voz; presentación visual disponible');};document.head.append(script);
    $('demoStop').onclick=()=>stopDemo();
    $('demoFullscreen').onclick=()=>{const el=document.documentElement;if(el.requestFullscreen){Promise.resolve(el.requestFullscreen()).catch(()=>status('Gira el iPhone/iPad y abre en Safari para verlo en grande'));}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen();}else status('Gira el iPhone/iPad y abre en Safari para verlo en grande');};
@@ -176,27 +228,11 @@
    if(new URLSearchParams(location.search).get('bloqueos')==='1'){
      document.body.classList.add('blockCompare');
      ['demoPresentation','demoAce','demoKill','demoBlock','demoSub','demoPoint'].forEach(id=>$(id).hidden=true);
-     const fxPlay=kind=>{
-       try{
-         const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-         fxContext=fxContext||new AC();fxContext.resume().catch(()=>{});
-         const ac=fxContext,t=ac.currentTime;fx=ac.createGain();fx.gain.value=.5;fx.connect(ac.destination);
-         const noise=(time,dur,freq,q,vol)=>{
-           const b=ac.createBuffer(1,Math.ceil(ac.sampleRate*dur),ac.sampleRate),d=b.getChannelData(0);
-           for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2);
-           const source=ac.createBufferSource(),filter=ac.createBiquadFilter(),g=ac.createGain();source.buffer=b;filter.type='bandpass';filter.frequency.value=freq;filter.Q.value=q;g.gain.value=vol;source.connect(filter).connect(g).connect(fx);source.start(t+time);
-         };
-         const thump=(time,vol,from,to,dur)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.setValueAtTime(from,t+time);o.frequency.exponentialRampToValueAtTime(to,t+time+dur);g.gain.setValueAtTime(vol,t+time);g.gain.exponentialRampToValueAtTime(.001,t+time+dur);o.connect(g).connect(fx);o.start(t+time);o.stop(t+time+dur);};
-         if(kind==='wall'){for(let i=0;i<4;i++){noise(.48+i*.16,.23,380+i*140,1.15,.42);thump(.49+i*.16,.13,110,43,.22);}noise(1.67,.42,650,.75,.75);thump(1.68,.46,135,36,.42);noise(1.8,.4,2500,1.1,.17);}
-         if(kind==='shield'){noise(.47,.9,2400,2.2,.36);noise(1.45,.2,4100,2.6,.24);noise(1.68,.45,3200,1.05,.72);thump(1.69,.42,170,45,.38);}
-         if(kind==='shutter'){noise(.63,.65,1200,1.2,.36);noise(1.23,.22,720,1.2,.58);thump(1.25,.25,110,43,.35);noise(1.7,.21,1800,2.5,.5);}
-         thump(2.98,.28,110,45,.24);noise(2.98,.18,345,.8,.34);
-       }catch{}
-     };
      for(const [id,variant] of [['demoWall','wall'],['demoShield','shield'],['demoShutter','shutter']]){
-       const b=$(id);b.hidden=false;b.onclick=()=>{stopDemo();state.highlight={id:crypto.randomUUID(),kind:'block',variant,at:Date.now(),player:p};status(blockTrials[variant]+' · solo prueba');fxPlay(variant);render();};
+       const b=$(id);b.hidden=false;b.onclick=()=>{stopDemo();state.highlight={id:crypto.randomUUID(),kind:'block',variant,at:Date.now(),player:p};status(blockTrials[variant]+' · solo prueba');render();};
      }
-     status('Elige un bloqueo para reproducirlo · solo prueba');
+     const random=$('demoRandom');random.hidden=false;random.onclick=()=>{stopDemo();const h={id:crypto.randomUUID(),kind:'block',at:Date.now(),player:p};state.highlight=h;status('Aleatorio · '+blockTrials[blockVariant(h)]+' · solo prueba');render();};
+     status('Elige un bloqueo o pulsa Aleatorio · solo prueba');
    }
    $('demoPresentation').onclick=async()=>{stopDemo();const gen=generation;status('Preparando locución…');try{
      if(!window.obsDemoVoice)throw Error('audio no disponible');const v=await window.obsDemoVoice();if(gen!==generation){v.stop();return;}voice=v;
