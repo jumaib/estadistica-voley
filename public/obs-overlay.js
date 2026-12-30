@@ -33,7 +33,7 @@
  }
 
  // Three independent block treatments for the comparison sandbox. Never used by a live match.
- const blockTrials={wall:'EL MURO DEL SON FE',shield:'ESCUDO DE ENERGÍA',shutter:'¡AQUÍ NO SE PASA!'};
+ const blockTrials={wall:'¡NO PASA NADIE!',shield:'¡ACCESO DENEGADO!',shutter:'¡AQUÍ NO SE PASA!'};
  function blockTrialMotion(which,player){
    const dur='3.9s',common=' dur="'+dur+'" fill="freeze"';
    const anim=(attr,v,t)=>'<animate attributeName="'+attr+'" values="'+v+'" keyTimes="'+t+'"'+common+'/>';
@@ -85,7 +85,7 @@
      }
      power='<g>'+tr('translate','0 0;0 0;0 0;-4 0;4 -2;0 0;0 0','0;.31;.40;.43;.47;.51;1')+tiles+'</g>'+
        '<path d="M151 45L165 23 M183 41L175 19" stroke="#fff2a1" stroke-width="5" stroke-linecap="round" filter="url(#powerGlow)">'+anim('opacity','0;1;1;0;0','0;.16;.26;.49;1')+'</path>'+
-       '<text x="179" y="12" text-anchor="middle" fill="#ffffd9" stroke="#082653" stroke-width="2.5" paint-order="stroke" font-size="17" font-weight="900">'+anim('opacity','0;0;1;1;0','0;.33;.36;.70;1')+'¡IMPARABLE!</text>';
+       '<text x="179" y="12" text-anchor="middle" fill="#ffffd9" stroke="#082653" stroke-width="2.5" paint-order="stroke" font-size="17" font-weight="900">'+anim('opacity','0;0;1;1;0','0;.33;.36;.70;1')+'SUPERBLOQUEO</text>';
    }else{
      power='<g transform="translate(176 17)"><g>'+tr('scale','.03;.03;1.18;1;1.19;1;.97;1','0;.12;.30;.35;.45;.52;.70;1')+
        '<ellipse rx="65" ry="52" fill="url(#plasma)" stroke="#d4ffff" stroke-width="4" filter="url(#powerGlow)"/><ellipse rx="58" ry="45" fill="none" stroke="#ffe052" stroke-width="2.5" stroke-dasharray="18 7"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1.4s" repeatCount="indefinite"/></ellipse>'+
