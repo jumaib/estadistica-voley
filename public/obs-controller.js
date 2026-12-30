@@ -3,7 +3,7 @@
   const ui=id=>document.getElementById(id);
   const el=ui('obsPanel'); if(!el)return;
   let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,presentationEnd=0,seenCourtEvents=new Set(),swapQueue=[],visibleSwapKey='',highlight=null;
-  let labelsDirty=false,allowNames=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
+  let labelsDirty=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
   const animationInputs={ace:'obsAnimAce',kill:'obsAnimKill',block:'obsAnimBlock'},animationEnabled={ace:true,kill:true,block:true};
   try{const saved=JSON.parse(localStorage.getItem('sonferrer-obs-animations'));for(const k of Object.keys(animationInputs))if(typeof saved?.[k]==='boolean')animationEnabled[k]=saved[k];}catch{}
   for(const [kind,id] of Object.entries(animationInputs)){const input=ui(id);if(!input)continue;input.checked=animationEnabled[kind];input.onchange=()=>{animationEnabled[kind]=input.checked;try{localStorage.setItem('sonferrer-obs-animations',JSON.stringify(animationEnabled));}catch{}if(!input.checked&&highlight?.kind===kind)highlight=null;};}
@@ -36,7 +36,7 @@
   }
   function displayPlayer(p){
     const number=/^\d{1,3}$/.test(String(p?.number??''))?String(p.number):'';
-    const name=allowNames?text(p?.name,60).split(/\s+/)[0]:'';
+    const name=text(p?.name,60).split(/\s+/)[0];
     return {number,name};
   }
   function roster(m){return m.players.filter(p=>p.name||String(p.number??'')!=='').map(displayPlayer).filter(p=>p.number!==''||p.name);}
@@ -65,11 +65,6 @@
     ui('obsActivate').disabled=active;
   }
   ui('obsHome').oninput=ui('obsAway').oninput=()=>{labelsDirty=true;if(controller&&current.id===matchId)activeLabels=[ui('obsHome').value,ui('obsAway').value];try{localStorage.setItem('sonferrer-obs-labels:'+current.id,JSON.stringify([ui('obsHome').value,ui('obsAway').value]));}catch{}};
-  ui('obsNames').onchange=()=>{
-    if(ui('obsNames').checked&&!confirm('¿Confirmas que tienes autorización para mostrar los nombres de las jugadoras en la retransmisión?')){ui('obsNames').checked=false;return;}
-    allowNames=ui('obsNames').checked;notice=null;highlight=null;presentationEnd=0;
-    visibleSwapKey='';
-  };
   ui('obsCopy').onclick=copyLink;
   ui('obsActivate').onclick=async()=>{
     if(busy)return;
