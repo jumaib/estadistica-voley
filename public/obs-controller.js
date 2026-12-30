@@ -94,7 +94,7 @@
     if(shownId!==current.id){if(realVideoOpen)backToGraphics();shownId=current.id;restoreVideoLink();labelsDirty=false;refreshFields();buttons();}
     if(!controller||busy)return;
     if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
-    let now=Date.now();if(highlight&&now-highlight.at>=3500)highlight=null;const confirmed=confirmedEvents(current),keys=new Set(confirmed.map(courtEventKey));
+    let now=Date.now();if(highlight&&now-highlight.at>=(highlight.kind==='block'?5200:3500))highlight=null;const confirmed=confirmedEvents(current),keys=new Set(confirmed.map(courtEventKey));
     swapQueue=swapQueue.filter(e=>keys.has(courtEventKey(e))&&now-Date.parse(e.at)<30000);
     if(visibleSwapKey&&!keys.has(visibleSwapKey)){notice=null;visibleSwapKey='';}
     for(const entry of confirmed){const k=courtEventKey(entry);if(seenCourtEvents.has(k))continue;seenCourtEvents.add(k);const age=now-Date.parse(entry.at);if(age>=-3000&&age<15000)swapQueue.push(entry);}
