@@ -23,7 +23,7 @@ assert.equal((await context.read(req('/obs/state','GET',{},{}),context.env)).sta
 const read=()=>context.read(req('/obs/state','GET',{}, {Authorization:'Bearer '+a.token}),context.env);
 assert.deepEqual((await (await read()).json()).data,data);
 const change={...data,points:[13,10],event:{id:webcrypto.randomUUID(),kind:'substitution',at:Date.now(),players:[],out:[{number:'3',name:''}],in:[{number:'5',name:''}]}};
-assert(context.valid({...change,event:{...change.event,kind:'libero'}}));assert.equal((await post('state',{controller:a.controller,data:change},'PUT')).status,200);
+assert(context.valid({...change,event:{...change.event,kind:'libero'}}));assert(context.valid({...change,event:{...change.event,out:[{number:'1',name:'DEMO',avatar:'01',pose:2}]}}));assert(!context.valid({...change,event:{...change.event,out:[{number:'1',name:'DEMO',avatar:'01',pose:3}]}}));assert(context.valid({...data,event:{id:webcrypto.randomUUID(),kind:'victory',at:Date.now(),players:[{number:'1',name:'DEMO',avatar:'01'}],out:[],in:[]}}));assert.equal((await post('state',{controller:a.controller,data:change},'PUT')).status,200);
 assert.deepEqual((await (await read()).json()).data,change);
 const replacement=await (await post('activate',{data})).json();assert.equal(replacement.token,a.token);assert.notEqual(replacement.controller,a.controller);
 assert.equal((await post('state',{controller:a.controller,data:change},'PUT')).status,409);
