@@ -69,15 +69,18 @@
    $('home').textContent=state.home;$('away').textContent=state.away;
    $('setLabel').textContent=state.finished?'FINAL':'SET '+state.set;
    $('hs').textContent=state.sets[0];$('as').textContent=state.sets[1];$('hp').textContent=state.points[0];$('ap').textContent=state.points[1];renderHighlight(fresh);
-   const e=state.event,elapsed=e?Math.max(0,Date.now()-e.at):0;
-   const slot=e?.kind==='presentation'?Math.floor(elapsed/4300):Math.floor(elapsed/3500);
+   const e=state.event,voiced=!!(demo&&e?.demoVoice),elapsed=e?Math.max(0,voiced&&e.clock?e.clock()*1000:Date.now()-e.at):0;
+   const slot=voiced?(elapsed<8250?-1:elapsed<14060?0:elapsed<19850?1:2):e?.kind==='presentation'?Math.floor(elapsed/4300):Math.floor(elapsed/3500);
    const length=e?.kind==='presentation'?e.players.length:Math.max(e?.out?.length||0,e?.in?.length||0);
-   const visible=e&&fresh&&slot<length&&elapsed<Math.max(1,length)*(e.kind==='presentation'?4300:3500);
+   const visible=e&&fresh&&(voiced?elapsed<21250:slot<length&&elapsed<Math.max(1,length)*(e.kind==='presentation'?4300:3500));
+   $('notice').classList.toggle('demoVoiceActive',voiced&&visible);
    $('notice').hidden=!visible;$('notice').classList.toggle('presentationActive',!!(visible&&e.kind==='presentation'));
    if(!visible){renderedEvent='';renderedSlot=-1;return;}
    if(renderedEvent===e.id&&renderedSlot===slot)return;
    renderedEvent=e.id;renderedSlot=slot;
-   const box=e.kind==='presentation'?introductionCard(e.players[slot],slot,length):create('div','noticeBox');
+   let box;
+   if(voiced&&(slot===-1||slot===2)){box=create('div',slot===-1?'voiceIntro':'voiceOutro');box.append(create('div','headline',slot===-1?'PRESENTACIÓN DEL EQUIPO':'¡VAMOS, SON FE!'),create('div','presentationTeam',state.home));}
+   else{box=e.kind==='presentation'?introductionCard(e.players[slot],slot,length):create('div','noticeBox');if(voiced){const n=box.querySelector('.presentationName');n.classList.add('revealName');n.style.animationDelay=(slot===0?'2s':'2.2s');}}
    if(e.kind==='presentation'){}
    else{box.append(create('div','headline',e.kind==='libero'?'RELEVO LÍBERO':'CAMBIO DE JUGADORAS'));const grid=create('div','subGrid');if(e.out[slot])grid.append(playerCard(e.out[slot],'SALE'));grid.append(create('span','arrow','➜'));if(e.in[slot])grid.append(playerCard(e.in[slot],'ENTRA'));box.append(grid);}
    $('notice').replaceChildren(box);
@@ -87,11 +90,24 @@
    try{const r=await fetch('/obs/state',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.status===401){state=null;invalid=true;return;}if(!r.ok)throw Error('offline');const d=await r.json();invalid=false;state=d.data;updated=d.updatedAt;lastContact=Date.now();}catch{}finally{pending=false;render();}
  }
  if(demo){
-   $('demoTools').hidden=false;document.body.style.background='linear-gradient(135deg,#7391b0,#c6a878)';state={home:'LORACAR CV SON FERRER',away:'EQUIPO RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null};
+   document.body.classList.add('demoMode');
+   $('demoTools').hidden=false;document.body.style.background='linear-gradient(135deg,#102848,#365b82)';state={home:'LORACAR CV SON FERRER',away:'EQUIPO RIVAL',points:[12,10],sets:[1,0],set:2,finished:false,event:null};
    const p={number:'3',name:'Valeria'},q={number:'5',name:'Paula'};
-   $('demoPoint').onclick=()=>{state.points[0]++;render();};for(const [id,kind] of [['demoAce','ace'],['demoKill','kill'],['demoBlock','block']])$(id).onclick=()=>{state.event=null;state.points[0]++;state.highlight={id:crypto.randomUUID(),kind,at:Date.now(),player:{number:'3',name:'Valeria'}};render();};
-   $('demoPresentation').onclick=()=>{state.event={id:crypto.randomUUID(),kind:'presentation',at:Date.now(),players:[p,q,{number:'7',name:'Ana'},{number:'12',name:'Eva'},{number:'15',name:'Laura'},{number:'18',name:'Claudia'}],out:[],in:[]};render();};
-   $('demoSub').onclick=()=>{state.event={id:crypto.randomUUID(),kind:'substitution',at:Date.now(),players:[],out:[p],in:[q]};render();};render();
+   let generation=0,voice=null;
+   const status=t=>{$('demoStatus').textContent=t;};
+   function stopDemo(clearHighlight=true){generation++;if(voice){voice.stop();voice=null;}state.event=null;if(clearHighlight)state.highlight=null;status('Prueba interactiva · sin conexión a YouTube');render();}
+   const script=document.createElement('script');script.src='/obs-demo-sound.js?v=20261230-demo-voz';script.onload=()=>{$('demoPresentation').disabled=false;status('Listo · voz de prueba: ElevenLabs');};script.onerror=()=>{$('demoPresentation').disabled=false;status('No se pudo cargar la voz; presentación visual disponible');};document.head.append(script);
+   $('demoStop').onclick=()=>stopDemo();
+   $('demoFullscreen').onclick=()=>{const el=document.documentElement;if(el.requestFullscreen){Promise.resolve(el.requestFullscreen()).catch(()=>status('Gira el iPhone/iPad y abre en Safari para verlo en grande'));}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen();}else status('Gira el iPhone/iPad y abre en Safari para verlo en grande');};
+   $('demoPoint').onclick=()=>{state.points[0]++;render();};
+   for(const [id,kind] of [['demoAce','ace'],['demoKill','kill'],['demoBlock','block']])$(id).onclick=()=>{stopDemo();state.points[0]++;state.highlight={id:crypto.randomUUID(),kind,at:Date.now(),player:p};render();};
+   $('demoPresentation').onclick=async()=>{stopDemo();const gen=generation;status('Preparando locución…');try{
+     if(!window.obsDemoVoice)throw Error('audio no disponible');const v=await window.obsDemoVoice();if(gen!==generation){v.stop();return;}voice=v;
+     state.event={id:crypto.randomUUID(),kind:'presentation',demoVoice:true,at:Date.now(),clock:v.clock,players:[p,q],out:[],in:[]};
+     v.onEnd(()=>{if(gen===generation){voice=null;state.event=null;status('Presentación terminada · pulsa para repetir');render();}});
+     status('Presentación en curso · puedes detenerla');render();
+   }catch{if(gen!==generation)return;state.event={id:crypto.randomUUID(),kind:'presentation',at:Date.now(),players:[p,q,{number:'7',name:'Ana'},{number:'12',name:'Eva'},{number:'15',name:'Laura'},{number:'18',name:'Claudia'}],out:[],in:[]};status('Sin sonido: comprueba el volumen o prueba en Safari');render();}};
+   $('demoSub').onclick=()=>{stopDemo();state.event={id:crypto.randomUUID(),kind:'substitution',at:Date.now(),players:[],out:[p],in:[q]};render();};render();
  }else{void poll();setInterval(poll,1000);}
  setInterval(render,150);
 })();
