@@ -98,6 +98,48 @@ async function obsControl(request,env,path,user){
  }
  return obsJSON({error:'No encontrado'},404);
 }
+
+const REMOTE_SCENE='voley son ferrer';
+const remoteSceneOK=v=>typeof v==='string'&&v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()===REMOTE_SCENE;
+const remoteAgentHeaders={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Vary':'Origin'};
+const remoteAgentJSON=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:remoteAgentHeaders});
+async function remoteAgent(request,env){
+ if(request.method==='OPTIONS')return new Response(null,{status:204,headers:remoteAgentHeaders});
+ if(request.method!=='POST')return remoteAgentJSON({error:'Método no permitido'},405);
+ const token=(request.headers.get('Authorization')||'').replace(/^Bearer /,'');
+ if(!/^[a-f0-9]{64}$/.test(token))return remoteAgentJSON({error:'No autorizado'},401);
+ const hash=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))));
+ const row=await env.DB.prepare("SELECT owner_id FROM obs_remote_bridge WHERE owner_id='owner' AND token_hash=?").bind(hash).first();
+ if(!row)return remoteAgentJSON({error:'No autorizado'},401);
+ let data;try{data=await boundedJSON(request);}catch{return remoteAgentJSON({error:'Datos no válidos'},400);}
+ if(!data||typeof data.ready!=='boolean'||typeof data.streaming!=='boolean'||typeof data.scene!=='string'||data.scene.length>100)return remoteAgentJSON({error:'Datos no válidos'},400);
+ const now=Date.now(),ready=data.ready&&remoteSceneOK(data.scene),streaming=data.streaming?1:0;
+ const scene=remoteSceneOK(data.scene)?data.scene:'Otra escena';
+ await env.DB.prepare("UPDATE obs_remote_bridge SET seen=?, ready=?, streaming=?, scene=? WHERE owner_id='owner'").bind(now,ready?1:0,streaming,scene).run();
+ if(typeof data.ack==='string'&&/^[a-f0-9-]{36}$/.test(data.ack)&&['sent','already','refused','error'].includes(data.result)){
+  await env.DB.prepare("UPDATE obs_remote_bridge SET result=? WHERE owner_id='owner' AND command_id=? AND claimed=1 AND result='pending'").bind(data.result,data.ack).run();
+ }
+ if(!ready)return remoteAgentJSON({command:null});
+ const cmd=await env.DB.prepare("UPDATE obs_remote_bridge SET claimed=1 WHERE owner_id='owner' AND claimed=0 AND action IN ('start','stop') AND queued>? AND queued<=? AND ready=1 AND ((action='start' AND streaming=0) OR (action='stop' AND streaming=1)) RETURNING command_id, action, queued").bind(now-15000,now).first();
+ return remoteAgentJSON({command:cmd?{id:cmd.command_id,action:cmd.action,at:cmd.queued}:null});
+}
+async function remoteOwner(request,env,path,user){
+ if(user!=='owner'||request.method!=='POST'||request.headers.get('Origin')!==new URL(request.url).origin||request.headers.get('X-SonFerrer-Request')!=='1'||!request.headers.get('Content-Type')?.startsWith('application/json'))return obsJSON({error:'No autorizado'},403);
+ const row=await env.DB.prepare("SELECT camera_url,seen,ready,streaming,scene,command_id,action,queued,claimed,result FROM obs_remote_bridge WHERE owner_id='owner'").first();
+ if(!row)return obsJSON({error:'Control no configurado'},404);
+ const now=Date.now(),online=now-row.seen<15000;
+ if(path==='/api/obs/remote/status')return obsJSON({camera:row.camera_url,online,ready:online&&!!row.ready,streaming:online?!!row.streaming:null,scene:row.scene,pending:!!row.command_id&&row.result==='pending'&&now-row.queued<20000,result:row.result,action:row.action});
+ if(path==='/api/obs/remote/command'){
+  let data;try{data=await boundedJSON(request);}catch{return obsJSON({error:'Solicitud no válida'},400);}
+  if(!data||data.confirm!==true||!['start','stop'].includes(data.action))return obsJSON({error:'Confirma la orden'},400);
+  const expecting=data.action==='start'?0:1,id=crypto.randomUUID();
+  const r=await env.DB.prepare("UPDATE obs_remote_bridge SET command_id=?,action=?,queued=?,claimed=0,result='pending' WHERE owner_id='owner' AND seen>? AND ready=1 AND streaming=? AND (command_id IS NULL OR result!='pending' OR queued<?)").bind(id,data.action,now,now-15000,expecting,now-20000).run();
+  if(!r.meta.changes)return obsJSON({error:'OBS no está listo, ya está en ese estado o hay una orden pendiente'},409);
+  return obsJSON({ok:true,id});
+ }
+ return obsJSON({error:'No encontrado'},404);
+}
+
 async function obsRead(request,env){
  if(request.method!=='GET')return obsJSON({error:'Método no permitido'},405);
  const token=(request.headers.get('Authorization')||'').replace(/^Bearer /,'');
@@ -112,6 +154,7 @@ export default {
   const path=new URL(request.url).pathname;
   try{
    if(path.startsWith('/auth/'))return await authAPI(request,env,path);
+   if(path==='/obs/remote-agent')return await remoteAgent(request,env);
    if(path==='/obs/state')return await obsRead(request,env);
    if(path==='/obs/avatars')return await obsReadAvatars(request,env);
    if(path==='/obs'){if(!['GET','HEAD'].includes(request.method))return obsJSON({error:'Método no permitido'},405);const response=await appWorker.fetch(new Request(new URL('/obs-overlay.html',request.url),request),env);const policy=response.headers.get('Content-Security-Policy');if(policy&&!policy.includes('media-src'))response.headers.set('Content-Security-Policy',policy+"; media-src 'self' blob:");return response;}
@@ -119,6 +162,7 @@ export default {
     const user=await sessionOwner(request,env);
     if(!user){if(path.startsWith('/api/'))return json({error:'Tu sesión ha caducado. Inicia sesión con tu correo y contraseña.'},401);return new Response(LOGIN_HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'",'Referrer-Policy':'no-referrer'}})}
     if(path==='/api/obs/preview'){if(request.method!=='GET'||user!=='owner')return obsJSON({error:'No autorizado'},403);const row=await env.DB.prepare('SELECT token FROM obs_overlay_state WHERE owner_id=?1').bind(OBS_OWNER).first();if(!row)return new Response('Todavía no hay marcador OBS configurado. Abre un partido en estadísticas y pulsa «Usar partido abierto» o «Copiar enlace OBS».',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});return new Response(null,{status:303,headers:{Location:'/obs?monitor=1#token='+row.token,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}});}
+    if(path.startsWith('/api/obs/remote/'))return await remoteOwner(request,env,path,user);
     if(path.startsWith('/api/obs/'))return await obsControl(request,env,path,user);
     if(path==='/api/emision-youtube')return json({error:'La emisión directa está desactivada. Usa OBS.'},410);
     const headers=new Headers(request.headers);headers.set('oai-authenticated-user-id','standalone-owner');headers.delete('oai-authenticated-user-email');
