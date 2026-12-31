@@ -53,7 +53,7 @@
   }
   function sourcePlayers(m){return (m.players||[]).filter(p=>p.name||String(p.number??'')!=='');}
   function playerKey(p){return String(p.pid||[p.number,p.name].join('|'));}
-  function attendanceDefault(p){const r=privateMatch(p);return !r||(!r.guest&&r.available);}
+  function attendanceDefault(p){const r=privateMatch(p);return !r||(!r.guest&&r.available&&!r.defaultExcluded);}
   function attendanceStorageKey(){return 'sonferrer-obs-convocatoria:'+current.id;}
   function coach(){return cadete()?privateRoster.find(p=>p.coach&&p.available):null;}
   function updateAttendanceLabel(){
@@ -63,7 +63,7 @@
   function renderAttendance(force=false){
     const container=ui('obsConvocationList');if(!container)return;
     if(cadete()&&!personalizationLoaded){container.textContent='Pulsa «Usar partido abierto» para cargar las figuras y las convocadas.';return;}
-    const players=sourcePlayers(current),signature=JSON.stringify([current.id,players.map(p=>[playerKey(p),p.number,p.name]),privateRoster.length,privateRoster.map(r=>[r.id,r.available,r.guest])]);
+    const players=sourcePlayers(current),signature=JSON.stringify([current.id,players.map(p=>[playerKey(p),p.number,p.name]),privateRoster.length,privateRoster.map(r=>[r.id,r.available,r.guest,r.defaultExcluded])]);
     if(!force&&signature===convocationKey)return;convocationKey=signature;
     let saved;try{saved=JSON.parse(localStorage.getItem(attendanceStorageKey()));}catch{}
     convocation=new Set(players.filter(p=>Array.isArray(saved?.players)?saved.players.includes(playerKey(p)):attendanceDefault(p)).map(playerKey));
@@ -72,7 +72,7 @@
     for(const p of players){
       const label=document.createElement('label'),cb=document.createElement('input'),name=document.createElement('span'),r=privateMatch(p),d=displayPlayer(p);
       cb.type='checkbox';cb.checked=convocation.has(playerKey(p));cb.onchange=()=>{if(cb.checked)convocation.add(playerKey(p));else convocation.delete(playerKey(p));saveAttendance();};
-      name.textContent=(d.number?d.number+' · ':'')+(d.name||'Jugadora')+(r?.guest?' (refuerzo)':r&&!r.available?' (sin figura)':'');label.append(cb,name);container.append(label);
+      name.textContent=(d.number?d.number+' · ':'')+(d.name||'Jugadora')+(r?.guest?' (refuerzo)':r&&!r.available?' (sin figura)':r?.defaultExcluded?' (no convocada por defecto)':'');label.append(cb,name);container.append(label);
     }
     const trainer=coach();
     if(trainer){const label=document.createElement('label'),cb=document.createElement('input'),span=document.createElement('span');cb.type='checkbox';cb.checked=coachIncluded;span.textContent=trainer.name+' · Entrenador';cb.onchange=()=>{coachIncluded=cb.checked;saveAttendance();};label.append(cb,span);container.append(label);}
@@ -159,7 +159,7 @@
   let testConvocation=new Set();
   function testAttendance(){
     const node=ui('obsTestConvocationList');if(!node)return;node.replaceChildren();
-    testConvocation=new Set(privateRoster.filter(p=>p.available&&!p.guest).map(p=>p.id));
+    testConvocation=new Set(privateRoster.filter(p=>p.available&&!p.guest&&!p.defaultExcluded).map(p=>p.id));
     const refresh=()=>{const sum=ui('obsTestConvocationSummary');if(sum)sum.textContent='Convocatoria de prueba · '+privateRoster.filter(p=>!p.coach&&testConvocation.has(p.id)).length+' jugadoras'+(testConvocation.has('coach')?' + entrenador':'');};
     for(const p of privateRoster){const label=document.createElement('label'),cb=document.createElement('input'),span=document.createElement('span');cb.type='checkbox';cb.checked=testConvocation.has(p.id);cb.onchange=()=>{if(cb.checked)testConvocation.add(p.id);else testConvocation.delete(p.id);refresh();};span.textContent=(p.number?p.number+' · ':'')+p.name+(p.guest?' (refuerzo)':p.coach?' · Entrenador':!p.available?' (sin figura)':'');label.append(cb,span);node.append(label);}
     refresh();
