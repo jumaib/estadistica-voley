@@ -195,7 +195,8 @@
   function testAction(kind){
     if(!testActive)return;
     const player=getTestPlayer('obsTestPlayer');if(!player){testSay('Elige una jugadora.');return;}
-    testPoints[0]=Math.min(199,testPoints[0]+1);notice=null;highlight={id:crypto.randomUUID(),kind,at:Date.now(),player};testSent='';testScoreUI();testSay('Acción de prueba enviada: '+kind);
+    const testVariantInput={ace:'obsTestAceVariant',kill:'obsTestKillVariant',block:'obsTestBlockVariant'};const testVariants={ace:['rocket','target','tornado'],kill:['hulk','meteor','gold'],block:['wall','shield','shutter']};const chosen=ui(testVariantInput[kind])?.value;const variant=testVariants[kind]?.includes(chosen)?chosen:null;
+    testPoints[0]=Math.min(199,testPoints[0]+1);notice=null;highlight={id:crypto.randomUUID(),kind,at:Date.now(),player,...(variant?{variant}:{})};testSent='';testScoreUI();testSay('Acción de prueba enviada: '+kind);
   }
   async function tickTest(){
     if(!testActive||!controller||busy)return;
