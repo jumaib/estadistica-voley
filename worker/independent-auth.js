@@ -8,9 +8,29 @@ function equalHash(a,b){const aa=encoder.encode(a),bb=encoder.encode(b);if(aa.le
 async function sessionOwner(request,env){const cookie=(request.headers.get('Cookie')||'').split(';').map(p=>p.trim()).find(p=>p.startsWith(SESSION_COOKIE+'='));if(!cookie)return null;const token=cookie.slice(SESSION_COOKIE.length+1);if(!/^[a-f0-9]{64}$/.test(token))return null;const row=await env.DB.prepare('SELECT s.user_id FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=?1 AND s.expires_at>?2').bind(await digest(token),Date.now()).first();return row?.user_id||null}
 async function newSession(env){const token=hex(crypto.getRandomValues(new Uint8Array(32))),age=14*24*3600;await env.DB.batch([env.DB.prepare('DELETE FROM app_sessions WHERE expires_at<?1').bind(Date.now()),env.DB.prepare('INSERT INTO app_sessions (token_hash,user_id,expires_at) VALUES (?1,?2,?3)').bind(await digest(token),'owner',Date.now()+age*1000)]);return SESSION_COOKIE+'='+token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+age}
 function authJSON(data,status=200,cookie){const response=json(data,status);if(cookie)response.headers.set('Set-Cookie',cookie);return response}
+// Private, expiring device activation invitations. The bare URL remains authenticated.
+const DEVICE_ACTIVATION_HTML="<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><title>Activar Estadísticas Son Ferrer</title><style>body{font-family:system-ui,sans-serif;background:#eef3f8;color:#142d49;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;box-sizing:border-box}main{max-width:420px;width:100%;padding:24px;box-sizing:border-box;background:white;border-radius:16px;border-top:6px solid #e6ba2b;box-shadow:0 6px 20px #142d4920}button,a{font:inherit}button{background:#145694;color:white;border:0;padding:15px 20px;border-radius:9px;font-weight:700;width:100%}button:disabled{opacity:.5}a{color:#145694}</style><main><h1>🏐 Activar acceso</h1><p>Guarda el acceso de Estadísticas en este navegador. Después utiliza siempre el enlace habitual. No hace falta introducir usuario ni contraseña.</p><button id=\"activate-device\" type=\"button\" disabled>Activar acceso</button><p id=\"device-feedback\" role=\"status\">Comprobando enlace…</p><p><a href=\"/\">Volver a Estadísticas</a></p></main><script src=\"/activar.js\" defer></script></html>";
+const DEVICE_ACTIVATION_JS="(()=>{'use strict';const button=document.getElementById('activate-device'),message=document.getElementById('device-feedback');const token=new URLSearchParams(location.hash.slice(1)).get('acceso')||'';history.replaceState(null,'','/activar');if(!/^[a-f0-9]{64}$/.test(token)){message.textContent='Abre de nuevo el enlace privado de activación que recibiste.';return;}button.disabled=false;message.textContent='Pulsa el botón para autorizar este dispositivo.';button.addEventListener('click',async()=>{button.disabled=true;message.textContent='Activando acceso…';try{const r=await fetch('/auth/activate',{method:'POST',headers:{'Content-Type':'application/json','X-SonFerrer-Request':'1'},credentials:'same-origin',body:JSON.stringify({token})});const data=await r.json();if(!r.ok||!data.ok){message.textContent=data.error||'No se pudo activar el acceso.';button.disabled=false;return;}message.textContent='Acceso activado. Abriendo Estadísticas…';location.replace('/');}catch{message.textContent='No hay conexión. Vuelve a intentarlo.';button.disabled=false;}});})();";
+function deviceActivationPage(path){return new Response(path==='/activar.js'?DEVICE_ACTIVATION_JS:DEVICE_ACTIVATION_HTML,{headers:{'Content-Type':path==='/activar.js'?'application/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}})}
+async function activateDevice(request,env){
+ let input;try{input=await boundedJSON(request)}catch{return authJSON({error:'Datos no válidos'},400)}
+ if(typeof input?.token!=='string'||!/^[a-f0-9]{64}$/.test(input.token))return authJSON({error:'Enlace de activación no válido.'},403);
+ const now=Date.now(),rateKey=await digest('device-activate:'+(request.headers.get('CF-Connecting-IP')||'unknown')+':'+Math.floor(now/900000));
+ const attempts=await env.DB.prepare('INSERT INTO auth_attempts (bucket,attempts) VALUES (?1,1) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts').bind(rateKey).first();
+ if(attempts.attempts>25)return authJSON({error:'Demasiados intentos. Espera 15 minutos.'},429);
+ const invite=await digest(input.token),token=hex(crypto.getRandomValues(new Uint8Array(32))),hash=await digest(token),age=180*24*3600,expires=now+age*1000;
+ const results=await env.DB.batch([
+  env.DB.prepare("INSERT INTO app_sessions (token_hash,user_id,expires_at) SELECT ?1,'owner',?2 WHERE EXISTS (SELECT 1 FROM app_users WHERE id='owner') AND EXISTS (SELECT 1 FROM app_device_invites WHERE token_hash=?3 AND expires_at>?4 AND remaining>0)").bind(hash,expires,invite,now),
+  env.DB.prepare("INSERT INTO app_device_sessions (token_hash,invite_hash,label,created_at,expires_at) SELECT ?1,token_hash,label,?2,?3 FROM app_device_invites WHERE token_hash=?4 AND EXISTS (SELECT 1 FROM app_sessions WHERE token_hash=?1)").bind(hash,now,expires,invite),
+  env.DB.prepare("UPDATE app_device_invites SET remaining=remaining-1 WHERE token_hash=?1 AND remaining>0 AND EXISTS (SELECT 1 FROM app_device_sessions WHERE token_hash=?2 AND invite_hash=?1)").bind(invite,hash)
+ ]);
+ if(results[0].meta.changes!==1||results[1].meta.changes!==1||results[2].meta.changes!==1)return authJSON({error:'Este enlace ha caducado o ya no tiene activaciones disponibles. Pide uno nuevo.'},403);
+ return authJSON({ok:true},200,SESSION_COOKIE+'='+token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+age);
+}
 async function authAPI(request,env,path){
  if(request.method!=='POST')return authJSON({error:'Método no permitido'},405);
  if(request.headers.get('Origin')!==new URL(request.url).origin||request.headers.get('X-SonFerrer-Request')!=='1'||!request.headers.get('Content-Type')?.startsWith('application/json'))return authJSON({error:'Solicitud no permitida'},403);
+ if(path==='/auth/activate')return activateDevice(request,env);
  if(path==='/auth/logout'){
   const cookie=(request.headers.get('Cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(SESSION_COOKIE+'='));if(cookie)await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash=?1').bind(await digest(cookie.slice(SESSION_COOKIE.length+1))).run();
   return authJSON({ok:true},200,SESSION_COOKIE+'=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
@@ -153,6 +173,7 @@ export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
   try{
+   if(path==='/activar'||path==='/activar.js'){if(!['GET','HEAD'].includes(request.method))return authJSON({error:'Método no permitido'},405);return deviceActivationPage(path);}
    if(path.startsWith('/auth/'))return await authAPI(request,env,path);
    if(path==='/obs/remote-agent')return await remoteAgent(request,env);
    if(path==='/obs/state')return await obsRead(request,env);
