@@ -284,8 +284,8 @@
  // The actual OBS Browser Source plays cues. Its iPad monitor is intentionally silent.
  let fx=null,fxContext=null,fxGeneration=0,fxSeen=new Set();
  const blockOptions=['wall','shield','shutter'];
- function celebrationVariant(h,options){if(demo&&options.includes(h.variant))return h.variant;const bits=String(h.id||'').replace(/-/g,'').slice(-8);const n=Number.parseInt(bits,16);return options[(Number.isFinite(n)?n:0)%options.length];}
- function blockVariant(h){if(demo&&blockOptions.includes(h.variant))return h.variant;const bits=String(h.id||'').replace(/-/g,'').slice(-8);const n=Number.parseInt(bits,16);return blockOptions[(Number.isFinite(n)?n:0)%3];}
+ function celebrationVariant(h,options){if(options.includes(h.variant))return h.variant;const bits=String(h.id||'').replace(/-/g,'').slice(-8);const n=Number.parseInt(bits,16);return options[(Number.isFinite(n)?n:0)%options.length];}
+ function blockVariant(h){if(blockOptions.includes(h.variant))return h.variant;const bits=String(h.id||'').replace(/-/g,'').slice(-8);const n=Number.parseInt(bits,16);return blockOptions[(Number.isFinite(n)?n:0)%3];}
  function stopFx(){fxGeneration++;if(mediaFx){try{mediaFx.pause();mediaFx.currentTime=0;}catch{}mediaFx=null;}if(fx){try{fx.disconnect()}catch{}fx=null;}}
  function getFxContext(){try{const AC=window.AudioContext||window.webkitAudioContext;if(AC)fxContext=fxContext||new AC();return fxContext;}catch{return null;}}
 
