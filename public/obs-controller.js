@@ -3,7 +3,7 @@
   const ui=id=>document.getElementById(id);
   const el=ui('obsPanel'); if(!el)return;
   let controller='',matchId='',token='',busy=false,lastSent='',lastAck=0,notice=null,presentationEnd=0,seenCourtEvents=new Set(),swapQueue=[],visibleSwapKey='',highlight=null;
-  let labelsDirty=false,activeLabels=null,startedPresentationId='',sentEventId='',presentationResult='';
+  let labelsDirty=false,activeLabels=null,labelsKey='',localLabelOverrides=new Map(),startedPresentationId='',sentEventId='',presentationResult='';
   const PRESENTATION_MS=5400,VICTORY_MS=10000,swapPose=new Map();let privateRoster=[],personalizationLoaded=false,convocationKey='',convocation=new Set(),coachIncluded=true;
   const animationInputs={ace:'obsAnimAce',kill:'obsAnimKill',block:'obsAnimBlock'},animationEnabled={ace:true,kill:true,block:true};
   try{const saved=JSON.parse(localStorage.getItem('sonferrer-obs-animations'));for(const k of Object.keys(animationInputs))if(typeof saved?.[k]==='boolean')animationEnabled[k]=saved[k];}catch{}
@@ -17,7 +17,7 @@
   const modePanel=ui('matchPanel'),modeAnchor=ui('obsPanelAnchor'),modePane=ui('obsModePane'),modeControls=ui('obsModeControls'),modeFrame=ui('obsModeFrame');
   function refreshModeFrame(force=false){if(!obsModeOpen||!modeFrame||realVideoOpen)return;modeFrame.setAttribute('referrerpolicy','no-referrer');modeFrame.setAttribute('title','Vista actual del marcador OBS');modeFrame.removeAttribute('allow');modeFrame.removeAttribute('allowfullscreen');const url=token?location.origin+'/obs?monitor=1#token='+token:'/api/obs/preview';if(force||modeFrame.getAttribute('src')!==url)modeFrame.setAttribute('src',url);}
   function closeObsMode(){if(!obsModeOpen)return;obsModeOpen=false;realVideoOpen=false;if(ui('obsBackPreview'))ui('obsBackPreview').hidden=true;modePanel.classList.remove('obs-mode-selected');modePane.hidden=true;modeFrame.setAttribute('src','about:blank');modeAnchor.after(el);el.open=savedPanelOpen;ui('obsStatsTab').setAttribute('aria-pressed','true');ui('obsModeTab').setAttribute('aria-pressed','false');}
-  function openObsMode(){if(obsModeOpen||!modePanel.classList.contains('match-focus'))return;obsModeOpen=true;realVideoOpen=false;ui('obsVideoStatus').textContent='Vista de los gráficos OBS. Abre el vídeo solo si lo necesitas.';savedPanelOpen=el.open;modeControls.append(el);el.open=true;modePanel.classList.add('obs-mode-selected');modePane.hidden=false;ui('obsStatsTab').setAttribute('aria-pressed','false');ui('obsModeTab').setAttribute('aria-pressed','true');refreshModeFrame();}
+  function openObsMode(){if(obsModeOpen||!modePanel.classList.contains('match-focus'))return;refreshFields();obsModeOpen=true;realVideoOpen=false;ui('obsVideoStatus').textContent='Vista de los gráficos OBS. Abre el vídeo solo si lo necesitas.';savedPanelOpen=el.open;modeControls.append(el);el.open=true;modePanel.classList.add('obs-mode-selected');modePane.hidden=false;ui('obsStatsTab').setAttribute('aria-pressed','false');ui('obsModeTab').setAttribute('aria-pressed','true');refreshModeFrame();}
   function videoId(value){const s=String(value||'').trim();if(/^[A-Za-z0-9_-]{11}$/.test(s))return s;try{const u=new URL(s);if(u.protocol!=='https:'||u.username||u.password)return '';const host=u.hostname.toLowerCase(),parts=u.pathname.split('/').filter(Boolean);let id='';if(host==='youtu.be')id=parts[0];else if(['youtube.com','www.youtube.com','m.youtube.com'].includes(host)){if(u.pathname==='/watch')id=u.searchParams.get('v');else if(['live','embed','shorts'].includes(parts[0]))id=parts[1];}else if(host==='studio.youtube.com'&&parts[0]==='video')id=parts[1];return /^[A-Za-z0-9_-]{11}$/.test(id||'')?id:'';}catch{return '';}}
   function restoreVideoLink(){const field=ui('obsVideoLink');if(!field)return;try{field.value=sessionStorage.getItem('sonferrer-obs-video-'+current.id)||'';}catch{field.value='';}ui('obsOpenVideo').hidden=true;}
   function backToGraphics(){realVideoOpen=false;ui('obsBackPreview').hidden=true;ui('obsVideoStatus').textContent='Vista de los gráficos OBS. Puedes abrir el vídeo real cuando quieras.';refreshModeFrame(true);}
@@ -30,10 +30,11 @@
     const category=text(current.category),key=category.toLowerCase().replace(/\s+/g,' ');
     return [official[key]||(category?(/son\s*ferrer/i.test(category)?category.toUpperCase():'CV SON FERRER · '+category.toUpperCase()):'CV SON FERRER'),text(current.rival).toLocaleUpperCase('es-ES')||'EQUIPO RIVAL'];
   }
-  function savedLabels(){try{const v=JSON.parse(localStorage.getItem('sonferrer-obs-labels:'+current.id));if(Array.isArray(v)&&v.length===2&&v.every(s=>typeof s==='string'&&s.length<=120))return v;}catch{}return defaults();}
-  function refreshFields(){if(labelsDirty)return;const [a,b]=controller&&current.id===matchId&&activeLabels?activeLabels:savedLabels();ui('obsHome').value=a;ui('obsAway').value=b;}
+  function labelOverrides(){if(localLabelOverrides.has(current.id))return {...localLabelOverrides.get(current.id)};try{const v=JSON.parse(localStorage.getItem('sonferrer-obs-labels:'+current.id));const good=s=>typeof s==='string'&&s.length<=120&&s.trim();if(Array.isArray(v)&&v.length===2&&v.every(good)){const d=defaults();return { ...(v[0]!=='CV SON FERRER'&&v[0]!==d[0]?{home:v[0]}:{}), ...(v[1]!=='EQUIPO RIVAL'&&v[1]!==d[1]?{away:v[1]}:{})};}if(v&&typeof v==='object'&&!Array.isArray(v))return { ...(good(v.home)?{home:v.home}:{}), ...(good(v.away)?{away:v.away}:{})};}catch{}return {}; }
+  function savedLabels(){const d=defaults(),v=labelOverrides();return [v.home||d[0],v.away||d[1]];}
+  function refreshFields(force=false){const key=JSON.stringify([current.id,...defaults()]);if(!force&&labelsKey===key)return;labelsKey=key;labelsDirty=false;const [a,b]=savedLabels();ui('obsHome').value=a;ui('obsAway').value=b;if(controller&&current.id===matchId)activeLabels=[a,b];}
   function payload(m){
-    const active=Math.max(0,Math.min(m.bestOf===3?2:4,+m.activeSet||0));
+    refreshFields();const active=Math.max(0,Math.min(m.bestOf===3?2:4,+m.activeSet||0));
     const s=m.sets[active]||[0,0], wins=result();
     return {...(teamKey(m.category)==='infantil'?{team:'infantil'}:{}),size:scoreSize,volume:celebrationVolume,home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice,highlight};
   }
@@ -117,14 +118,14 @@
     ui('obsStop').disabled=!controller;ui('obsActivate').textContent=active?'Partido conectado ✓':'Usar partido abierto';
     ui('obsActivate').disabled=active;
   }
-  ui('obsHome').oninput=ui('obsAway').oninput=()=>{labelsDirty=true;if(controller&&current.id===matchId)activeLabels=[ui('obsHome').value,ui('obsAway').value];try{localStorage.setItem('sonferrer-obs-labels:'+current.id,JSON.stringify([ui('obsHome').value,ui('obsAway').value]));}catch{}};
+  for(const [id,side] of [['obsHome','home'],['obsAway','away']])ui(id).oninput=()=>{const value=text(ui(id).value),v=labelOverrides();if(value)v[side]=value;else delete v[side];labelsDirty=true;labelsKey=JSON.stringify([current.id,...defaults()]);localLabelOverrides.set(current.id,{...v});try{localStorage.setItem('sonferrer-obs-labels:'+current.id,JSON.stringify(v));}catch{}if(controller&&current.id===matchId)activeLabels=[ui('obsHome').value,ui('obsAway').value];};
   ui('obsCopy').onclick=copyLink;
   ui('obsActivate').onclick=async()=>{
     if(busy)return;
     if(!text(current.rival)){say('Abre primero un partido con rival.');return;}
     if(controller&&matchId!==current.id&&!confirm('¿Cambiar el partido que se muestra en OBS?'))return;
     if(!controller&&!confirm('¿Mostrar este partido en el marcador OBS? No inicia ninguna emisión en YouTube.'))return;
-    busy=true;const m=current;
+    busy=true;const m=current;refreshFields(true);
     try{notice=null;highlight=null;presentationEnd=0;startedPresentationId='';sentEventId='';presentationResult='';const data=payload(m);const x=await api('activate','POST',{data});
       token=x.token;controller=x.controller;matchId=m.id;if(testActive){testActive=false;showTestUI(false);}acceptRoster(x);refreshModeFrame(true);activeLabels=[data.home,data.away];seenCourtEvents=new Set(confirmedEvents(m).map(courtEventKey));swapQueue=[];visibleSwapKey='';lastSent=JSON.stringify(data);lastAck=Date.now();labelsDirty=false;
       say('Partido conectado al marcador de OBS.');buttons();
@@ -230,7 +231,7 @@
   async function tick(){
     if(testActive){await tickTest();return;}
     if(typeof current==='undefined')return;
-    updateProgress();renderAttendance();if(ui('obsVictory'))ui('obsVictory').disabled=!canVictory();
+    refreshFields();updateProgress();renderAttendance();if(ui('obsVictory'))ui('obsVictory').disabled=!canVictory();
     if(shownId!==current.id){if(realVideoOpen)backToGraphics();shownId=current.id;restoreVideoLink();labelsDirty=false;refreshFields();renderAttendance();buttons();}
     if(!controller||busy)return;
     if(current.id!==matchId){say('OBS conserva el último marcador. Pulsa «Usar partido abierto» para cambiarlo.');return;}
