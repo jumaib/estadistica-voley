@@ -69,9 +69,9 @@ function obsJSON(data,status=200){const r=json(data,status);r.headers.set('Refer
 function obsValidData(d){
  const label=v=>typeof v==='string'&&v.length>0&&v.length<=120&&v===v.trim();
  const pair=(a,max)=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=max);
- const player=p=>p&&Object.keys(p).every(k=>k==='number'||k==='name'||k==='avatar'||k==='pose')&&(p.pose===undefined||p.pose===1||p.pose===2)&&(p.avatar===undefined||typeof p.avatar==='string'&&/^(?:[0-9]{2}|coach)$/.test(p.avatar))&&typeof p.number==='string'&&/^\d{0,3}$/.test(p.number)&&typeof p.name==='string'&&p.name.length<=60&&(p.number||p.name);
+ const player=p=>p&&Object.keys(p).every(k=>k==='number'||k==='name'||k==='avatar'||k==='pose')&&(p.pose===undefined||p.pose===1||p.pose===2)&&(p.avatar===undefined||typeof p.avatar==='string'&&/^(?:inf-)?(?:[0-9]{2}|coach)$/.test(p.avatar)&&((d?.team==='infantil')===p.avatar.startsWith('inf-')))&&typeof p.number==='string'&&/^\d{0,3}$/.test(p.number)&&typeof p.name==='string'&&p.name.length<=60&&(p.number||p.name);
  const list=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(player);
- if(!d||!Object.keys(d).every(k=>['size','volume','home','away','points','sets','set','finished','event','highlight'].includes(k))||(d.size!==undefined&&(!Number.isInteger(d.size)||d.size<60||d.size>120))||(d.volume!==undefined&&(!Number.isInteger(d.volume)||d.volume<0||d.volume>100))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
+ if(!d||!Object.keys(d).every(k=>['size','volume','home','away','points','sets','set','finished','event','highlight','team'].includes(k))||(d.team!==undefined&&!['cadete','infantil'].includes(d.team))||(d.size!==undefined&&(!Number.isInteger(d.size)||d.size<60||d.size>120))||(d.volume!==undefined&&(!Number.isInteger(d.volume)||d.volume<0||d.volume>100))||!label(d.home)||!label(d.away)||!pair(d.points,199)||!pair(d.sets,5)||!Number.isInteger(d.set)||d.set<1||d.set>5||typeof d.finished!=='boolean')return false;
  if(d.highlight!==undefined&&d.highlight!==null){const h=d.highlight;if(!h||!Object.keys(h).every(k=>['id','kind','at','player','variant'].includes(k))||(h.variant!==undefined&&(!['ace','kill','block'].includes(h.kind)||!({ace:['rocket','target','tornado'],kill:['hulk','meteor','gold'],block:['wall','shield','shutter']}[h.kind]).includes(h.variant)))||typeof h.id!=='string'||h.id.length!==36||!['ace','kill','block'].includes(h.kind)||!Number.isSafeInteger(h.at)||Math.abs(Date.now()-h.at)>600000||(h.player!==null&&!player(h.player)))return false;}
  if(d.event===null)return true;
  const e=d.event;if(!e||!Object.keys(e).every(k=>['id','kind','at','players','out','in'].includes(k))||typeof e.id!=='string'||e.id.length!==36||!Number.isSafeInteger(e.at)||Math.abs(Date.now()-e.at)>600000)return false;
@@ -86,7 +86,10 @@ async function obsReadAvatars(request,env){
  if(!OBS_TOKEN.test(token))return obsJSON({error:'Enlace OBS no válido'},401);
  const authorized=await env.DB.prepare('SELECT 1 AS allowed FROM obs_overlay_state WHERE owner_id=?1 AND token=?2').bind(OBS_OWNER,token).first();
  if(!authorized)return obsJSON({error:'Enlace OBS no válido'},401);
- const {results}=await env.DB.prepare('SELECT asset_id,pose,data FROM obs_avatar_assets WHERE owner_id=?1 ORDER BY asset_id,pose LIMIT 200').bind(OBS_ASSET_OWNER).all();
+ const team=new URL(request.url).searchParams.get('team')||'cadete';
+ if(!['cadete','infantil'].includes(team))return obsJSON({error:'Equipo no válido'},400);
+ const sql=team==='infantil'?"SELECT asset_id,pose,data FROM obs_avatar_assets WHERE owner_id=?1 AND (asset_id LIKE 'inf-%' OR asset_id LIKE 'voice-inf-%' OR asset_id='voice-victory') ORDER BY asset_id,pose LIMIT 200":"SELECT asset_id,pose,data FROM obs_avatar_assets WHERE owner_id=?1 AND asset_id NOT LIKE 'inf-%' AND asset_id NOT LIKE 'voice-inf-%' ORDER BY asset_id,pose LIMIT 200";
+ const {results}=await env.DB.prepare(sql).bind(OBS_ASSET_OWNER).all();
  return obsJSON({assets:results||[]});
 }
 async function obsGetConfig(env){
