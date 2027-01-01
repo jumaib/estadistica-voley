@@ -35,14 +35,15 @@
   function payload(m){
     const active=Math.max(0,Math.min(m.bestOf===3?2:4,+m.activeSet||0));
     const s=m.sets[active]||[0,0], wins=result();
-    return {size:scoreSize,volume:celebrationVolume,home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice,highlight};
+    return {...(teamKey(m.category)==='infantil'?{team:'infantil'}:{}),size:scoreSize,volume:celebrationVolume,home:text(ui('obsHome').value)||defaults()[0],away:text(ui('obsAway').value)||defaults()[1],points:s.map(x=>Math.max(0,Math.min(199,+x||0))),sets:wins,set:active+1,finished:m.status==='Finalizado',event:notice,highlight};
   }
   const normalized=v=>text(v,80).toLocaleLowerCase('es-ES').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
-  function cadete(){return ['cadete azul','cadete a'].includes(normalized(current?.category));}
+  function teamKey(category=current?.category){const key=normalized(category);return ['cadete azul','cadete a'].includes(key)?'cadete':['infantil azul','infantil a'].includes(key)?'infantil':'';}
+  function teamRoster(team=teamKey()){return privateRoster.filter(r=>team&&(r.team||'cadete')===team);}
   function privateMatch(p){
-    if(!cadete())return null;
+    const team=teamKey();if(!team)return null;
     const name=normalized(p?.name);if(!name)return null;
-    return privateRoster.find(r=>!r.coach&&[r.name,...(r.aliases||[])].some(a=>normalized(a)===name))||null;
+    return teamRoster(team).find(r=>!r.coach&&[r.name,...(r.aliases||[])].some(a=>normalized(a)===name)&&(team!=='infantil'||!String(p?.number??'')||String(p.number)===String(r.number)))||null;
   }
   function displayPlayer(p){
     const number=/^\d{1,3}$/.test(String(p?.number??''))?String(p.number):'';
@@ -55,14 +56,14 @@
   function playerKey(p){return String(p.pid||[p.number,p.name].join('|'));}
   function attendanceDefault(p){const r=privateMatch(p);return !r||(!r.guest&&r.available&&!r.defaultExcluded);}
   function attendanceStorageKey(){return 'sonferrer-obs-convocatoria:'+current.id;}
-  function coach(){return cadete()?privateRoster.find(p=>p.coach&&p.available):null;}
+  function coach(){return teamRoster().find(p=>p.coach&&p.available)||null;}
   function updateAttendanceLabel(){
-    const node=ui('obsConvocationSummary');if(node)node.textContent='Convocatoria · '+sourcePlayers(current).filter(p=>convocation.has(playerKey(p))).length+' jugadoras'+(coach()&&coachIncluded?' + entrenador':'');
+    const node=ui('obsConvocationSummary');if(node)node.textContent='Convocatoria · '+sourcePlayers(current).filter(p=>convocation.has(playerKey(p))).length+' jugadoras'+(coach()&&coachIncluded?(teamKey()==='infantil'?' + entrenadora':' + entrenador'):'');
   }
   function saveAttendance(){try{localStorage.setItem(attendanceStorageKey(),JSON.stringify({players:[...convocation],coach:coachIncluded}));}catch{}updateAttendanceLabel();buttons();}
   function renderAttendance(force=false){
     const container=ui('obsConvocationList');if(!container)return;
-    if(cadete()&&!personalizationLoaded){container.textContent='Pulsa «Usar partido abierto» para cargar las figuras y las convocadas.';return;}
+    if(teamKey()&&!personalizationLoaded){container.textContent='Pulsa «Usar partido abierto» para cargar las figuras y las convocadas.';return;}
     const players=sourcePlayers(current),signature=JSON.stringify([current.id,players.map(p=>[playerKey(p),p.number,p.name]),privateRoster.length,privateRoster.map(r=>[r.id,r.available,r.guest,r.defaultExcluded])]);
     if(!force&&signature===convocationKey)return;convocationKey=signature;
     let saved;try{saved=JSON.parse(localStorage.getItem(attendanceStorageKey()));}catch{}
@@ -75,7 +76,7 @@
       name.textContent=(d.number?d.number+' · ':'')+(d.name||'Jugadora')+(r?.guest?' (refuerzo)':r&&!r.available?' (sin figura)':r?.defaultExcluded?' (no convocada por defecto)':'');label.append(cb,name);container.append(label);
     }
     const trainer=coach();
-    if(trainer){const label=document.createElement('label'),cb=document.createElement('input'),span=document.createElement('span');cb.type='checkbox';cb.checked=coachIncluded;span.textContent=trainer.name+' · Entrenador';cb.onchange=()=>{coachIncluded=cb.checked;saveAttendance();};label.append(cb,span);container.append(label);}
+    if(trainer){const label=document.createElement('label'),cb=document.createElement('input'),span=document.createElement('span');cb.type='checkbox';cb.checked=coachIncluded;span.textContent=trainer.name+(teamKey()==='infantil'?' · Entrenadora':' · Entrenador');cb.onchange=()=>{coachIncluded=cb.checked;saveAttendance();};label.append(cb,span);container.append(label);}
     updateAttendanceLabel();
   }
   function acceptRoster(x){
@@ -136,7 +137,7 @@
   };
   if(ui('obsVictory'))ui('obsVictory').onclick=()=>{
     if(!canVictory())return;
-    const players=roster(current).filter(p=>p.avatar!=='coach');
+    const players=roster(current).filter(p=>p.avatar!=='coach'&&p.avatar!=='inf-coach');
     if(!players.length){say('Selecciona las jugadoras convocadas.');return;}
     highlight=null;visibleSwapKey='';presentationEnd=0;startedPresentationId='';presentationResult='';notice=event('victory',players.slice(0,30));lastSent='';say('Celebración de victoria enviada a OBS.');
   };
@@ -151,20 +152,22 @@
   const testSay=s=>{const el=ui('obsTestStatus');if(el)el.textContent=s;};
   function showTestUI(active){
     const controls=ui('obsTestControls');if(!controls)return;
-    controls.hidden=!active;ui('obsTestStart').disabled=active;ui('obsTestStop').disabled=!active;
+    controls.hidden=!active;ui('obsTestStart').disabled=active;ui('obsTestStop').disabled=!active;if(ui('obsTestCategory'))ui('obsTestCategory').disabled=active;
     if(!active)testSay('Sin prueba activa.');
   }
   function testPlayer(row){return row?{number:String(row.number||''),name:text(row.name,60),...(row.id&&row.available?{avatar:row.id}:{})}:null;}
-  function testAvailable(){return privateRoster.filter(p=>p.available&&!p.coach);}
+  function selectedTestTeam(){return ui('obsTestCategory')?.value==='infantil'?'infantil':'cadete';}
+  function testRoster(){return teamRoster(selectedTestTeam());}
+  function testAvailable(){return testRoster().filter(p=>p.available&&!p.coach);}
   let testConvocation=new Set();
   function testAttendance(){
     const node=ui('obsTestConvocationList');if(!node)return;node.replaceChildren();
-    testConvocation=new Set(privateRoster.filter(p=>p.available&&!p.guest&&!p.defaultExcluded).map(p=>p.id));
-    const refresh=()=>{const sum=ui('obsTestConvocationSummary');if(sum)sum.textContent='Convocatoria de prueba · '+privateRoster.filter(p=>!p.coach&&testConvocation.has(p.id)).length+' jugadoras'+(testConvocation.has('coach')?' + entrenador':'');};
-    for(const p of privateRoster){const label=document.createElement('label'),cb=document.createElement('input'),span=document.createElement('span');cb.type='checkbox';cb.checked=testConvocation.has(p.id);cb.onchange=()=>{if(cb.checked)testConvocation.add(p.id);else testConvocation.delete(p.id);refresh();};span.textContent=(p.number?p.number+' · ':'')+p.name+(p.guest?' (refuerzo)':p.coach?' · Entrenador':!p.available?' (sin figura)':'');label.append(cb,span);node.append(label);}
+    testConvocation=new Set(testRoster().filter(p=>p.available&&!p.guest&&!p.defaultExcluded).map(p=>p.id));
+    const refresh=()=>{const sum=ui('obsTestConvocationSummary');if(sum)sum.textContent='Convocatoria de prueba · '+testRoster().filter(p=>!p.coach&&testConvocation.has(p.id)).length+' jugadoras'+(testConvocation.has('coach')?' + entrenador':testConvocation.has('inf-coach')?' + entrenadora':'');};
+    for(const p of testRoster()){const label=document.createElement('label'),cb=document.createElement('input'),span=document.createElement('span');cb.type='checkbox';cb.checked=testConvocation.has(p.id);cb.onchange=()=>{if(cb.checked)testConvocation.add(p.id);else testConvocation.delete(p.id);refresh();};span.textContent=(p.number?p.number+' · ':'')+p.name+(p.guest?' (refuerzo)':p.coach?(selectedTestTeam()==='infantil'?' · Entrenadora':' · Entrenador'):!p.available?' (sin figura)':'');label.append(cb,span);node.append(label);}
     refresh();
   }
-  function testSelected(includeCoach){return privateRoster.filter(p=>testConvocation.has(p.id)&&(includeCoach||!p.coach)).map(testPlayer).filter(Boolean);}
+  function testSelected(includeCoach){return testRoster().filter(p=>testConvocation.has(p.id)&&(includeCoach||!p.coach)).map(testPlayer).filter(Boolean);}
 
   function testOptionFill(){
     const available=testAvailable();for(const id of ['obsTestPlayer','obsTestOut','obsTestIn']){
@@ -173,7 +176,7 @@
   }
   const getTestPlayer=(id)=>testPlayer(testAvailable().find(p=>p.id===ui(id)?.value));
   function testScoreUI(){if(ui('obsTestScore'))ui('obsTestScore').textContent='SET '+testSet+' · '+testPoints[0]+' – '+testPoints[1]+' · Sets '+testSets.join(' – ');}
-  function testPayload(){return {size:scoreSize,volume:celebrationVolume,home:'PRUEBA · LORACAR CV SON FERRER',away:'EQUIPO RIVAL DE PRUEBA',points:[...testPoints],sets:[...testSets],set:testSet,finished:false,event:notice,highlight};}
+  function testPayload(){const infantil=selectedTestTeam()==='infantil';return {...(infantil?{team:'infantil'}:{}),size:scoreSize,volume:celebrationVolume,home:infantil?'PRUEBA INFANTIL · LORACAR CV SON FERRER':'PRUEBA · LORACAR CV SON FERRER',away:'EQUIPO RIVAL DE PRUEBA',points:[...testPoints],sets:[...testSets],set:testSet,finished:false,event:notice,highlight};}
   function testReset(){testPoints=[0,0];testSets=[0,0];testSet=1;highlight=null;notice=null;testSent='';testScoreUI();}
   function testEndLocal(){testActive=false;showTestUI(false);testReset();}
   async function startTest(){
